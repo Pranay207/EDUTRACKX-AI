@@ -105,17 +105,28 @@ function lower(value) {
   return String(value || "").trim().toLowerCase();
 }
 
+function emailLocalPart(value) {
+  const normalized = lower(value);
+  if (!normalized.includes("@")) {
+    return normalized;
+  }
+  return normalized.split("@")[0];
+}
+
 export function filterTeacherSubjects(subjects = [], user) {
   const email = lower(user?.email);
   const fullName = lower(user?.full_name);
+  const emailAlias = emailLocalPart(user?.email);
 
   return subjects.filter((subject) => {
     const teacherEmail = lower(subject.teacher_email);
+    const teacherAlias = emailLocalPart(subject.teacher_email);
     const createdBy = lower(subject.created_by);
     const teacherName = lower(subject.teacher);
 
     return Boolean(
       (teacherEmail && teacherEmail === email) ||
+      (teacherAlias && emailAlias && teacherAlias === emailAlias) ||
       (createdBy && createdBy === email) ||
       (teacherName && fullName && teacherName === fullName)
     );
