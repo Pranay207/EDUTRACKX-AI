@@ -10,6 +10,7 @@ import AssignmentForm from "../components/assignments/AssignmentForm";
 import AssignmentReviewDialog from "../components/assignments/AssignmentReviewDialog";
 import ResultsDashboard from "../components/ai-grader/ResultsDashboard";
 import { filterTeacherSubjects, normalizeId, useAcademicEntities } from "@/lib/portalData";
+import { buildPendingReviewQueue } from "@/lib/teacherIntelligence";
 
 export default function TeacherAssignments() {
   const { user } = useAuth();
@@ -19,6 +20,7 @@ export default function TeacherAssignments() {
   const [editingAssignment, setEditingAssignment] = useState(null);
   const [selectedResult, setSelectedResult] = useState(null);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
+  const [queueFilter, setQueueFilter] = useState("all");
 
   const teacherSubjects = filterTeacherSubjects(subjects, user);
   const teacherSubjectIds = new Set(teacherSubjects.map((subject) => normalizeId(subject.id)));
@@ -29,6 +31,16 @@ export default function TeacherAssignments() {
   const teacherSubmissions = assignmentSubmissions.filter((submission) =>
     teacherSubjectIds.has(normalizeId(submission.subject_id))
   );
+  const pendingReviewQueue = buildPendingReviewQueue({
+    teacherAssignments,
+    teacherSubmissions,
+    teacherSubjects,
+  });
+  const filteredQueue = pendingReviewQueue.filter((item) => {
+    if (queueFilter === "all") return true;
+    if (queueFilter === "high_priority") return item.priority === "high";
+    return item.type === queueFilter;
+  });
 
   const deleteMutation = useMutation({
     mutationFn: (id) => entities.Assignment.delete(id),
@@ -113,6 +125,71 @@ export default function TeacherAssignments() {
           reviewer={user}
         />
       ) : null}
+
+      <Card className="bg-white/80 backdrop-blur-sm">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CheckCircle2 className="h-5 w-5 text-amber-600" />
+            Pending Review Queue
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["all", "All"],
+              ["ungraded", "Ungraded"],
+              ["missing_work", "Missing Work"],
+              ["resubmission", "Resubmissions"],
+              ["high_priority", "High Priority"],
+            ].map(([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                variant={queueFilter === value ? "default" : "outline"}
+                size="sm"
+                onClick={() => setQueueFilter(value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          {filteredQueue.length > 0 ? (
+            filteredQueue.map((item) => (
+              <div key={item.id} className="rounded-xl border border-slate-200 p-4">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-semibold text-slate-900">{item.title}</p>
+                      <Badge
+                        className={
+                          item.priority === "high" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"
+                        }
+                      >
+                        {item.priority}
+                      </Badge>
+                      <Badge variant="outline" className="bg-slate-50">
+                        {item.type.replace("_", " ")}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-500">
+                      {item.studentName} • {item.subjectName}
+                    </p>
+                    <p className="mt-2 text-sm text-slate-600">{item.meta}</p>
+                  </div>
+                  {item.submission ? (
+                    <Button variant="outline" size="sm" onClick={() => setSelectedSubmission(item.submission)}>
+                      Review Now
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="text-sm text-slate-500">No queue items match this filter right now.</p>
+          )}
+        </CardContent>
+      </Card>
 
       <Card className="bg-white/80 backdrop-blur-sm">
         <CardHeader>

@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import AIGradePredictor from "../components/gradebook/AIGradePredictor";
 import TermGradeTable from "../components/gradebook/TermGradeTable";
+import { buildSubjectRiskProfiles } from "@/lib/academicIntelligence";
 
 function toNumber(value, fallback = 0) {
   const parsed = Number(value);
@@ -147,6 +148,14 @@ export default function Gradebook() {
     const subject = subjects.find((entry) => entry.id === enrollment.subject_id);
     return sum + toNumber(subject?.credits, 0);
   }, 0);
+  const subjectRiskProfiles = buildSubjectRiskProfiles({
+    subjects,
+    marks,
+    attendance: [],
+    studySessions: [],
+    assignments: [],
+    assignmentSubmissions: [],
+  });
 
   return (
     <div className="space-y-6">
@@ -210,6 +219,47 @@ export default function Gradebook() {
           </CardContent>
         </Card>
       </div>
+
+      {subjectRiskProfiles.length > 0 ? (
+        <Card className="border-rose-200 bg-gradient-to-br from-rose-50 to-orange-50">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-rose-900">
+              <Brain className="h-5 w-5" />
+              Danger Score by Subject
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {subjectRiskProfiles.slice(0, 6).map((profile) => (
+              <div key={profile.subjectId} className="rounded-2xl border border-rose-100 bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900">{profile.subject.name}</p>
+                    <p className="text-sm text-slate-500">
+                      Predicted final {profile.predictedFinal.toFixed(1)}%
+                    </p>
+                  </div>
+                  <Badge
+                    className={
+                      profile.riskLevel === "critical"
+                        ? "bg-red-100 text-red-700"
+                        : profile.riskLevel === "high"
+                          ? "bg-orange-100 text-orange-700"
+                          : profile.riskLevel === "medium"
+                            ? "bg-amber-100 text-amber-700"
+                            : "bg-emerald-100 text-emerald-700"
+                    }
+                  >
+                    {profile.dangerScore.toFixed(0)}/100
+                  </Badge>
+                </div>
+                <div className="mt-3 text-sm text-slate-600">
+                  {profile.dangerReasons[0] || "No major warning signal detected."}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="border-slate-200 bg-white/80 backdrop-blur-sm">
         <CardContent className="p-4">

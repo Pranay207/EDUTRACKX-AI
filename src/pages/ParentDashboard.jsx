@@ -1,9 +1,11 @@
 import React from "react";
-import { AlertTriangle, BookOpen, Clock3, FileText } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, BookOpen, Clock3, FileText, MessageSquareShare, ShieldAlert, Sparkles, Target } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import StatsCard from "@/components/dashboard/StatsCard";
+import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import {
   calculateAttendanceCounts,
@@ -14,6 +16,11 @@ import {
   getRiskStatus,
   useAcademicEntities,
 } from "@/lib/portalData";
+import {
+  buildParentActionList,
+  buildParentExamReadiness,
+  buildParentFriendlySummary,
+} from "@/lib/parentIntelligence";
 
 export default function ParentDashboard() {
   const { user } = useAuth();
@@ -34,6 +41,24 @@ export default function ParentDashboard() {
   );
   const activeAlerts = child.childAlerts.filter((alert) => !alert.is_dismissed);
   const assignmentsDue = child.childAssignments.filter((assignment) => assignment.status !== "completed");
+  const examReadiness = buildParentExamReadiness(child);
+  const parentActions = buildParentActionList({ child, examReadiness });
+  const parentSummary = buildParentFriendlySummary({
+    child,
+    averageMarks,
+    attendancePercentage,
+    examReadiness,
+  });
+  const { data: parentMessages = [] } = useQuery({
+    queryKey: ["parent-communication-log"],
+    queryFn: () => entities.ParentCommunicationLog.list("-created_date"),
+    initialData: [],
+  });
+  const communicationHistory = parentMessages.filter(
+    (message) =>
+      String(message.parent_email || "").toLowerCase() === String(user?.email || "").toLowerCase() ||
+      String(message.student_email || "").toLowerCase() === String(child.childEmail || "").toLowerCase()
+  );
   const lowAttendanceSubjects = child.childSubjects
     .map((subject) => {
       const subjectAttendance = child.childAttendance.filter((record) => String(record.subject_id) === String(subject.id));
@@ -158,6 +183,50 @@ export default function ParentDashboard() {
         />
       </div>
 
+      <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-indigo-600" />
+              Parent-Friendly AI Summary
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="rounded-2xl border border-indigo-100 bg-gradient-to-r from-blue-50 to-indigo-50 p-5">
+              <p className="leading-7 text-slate-700">{parentSummary}</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Target className="h-5 w-5 text-amber-600" />
+              Suggested Parent Actions
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {parentActions.length > 0 ? (
+              parentActions.map((action) => (
+                <div key={action.id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{action.title}</p>
+                      <p className="mt-2 text-sm text-slate-600">{action.body}</p>
+                    </div>
+                    <Badge className={action.priority === "high" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}>
+                      {action.priority}
+                    </Badge>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-slate-500">No urgent parent action is needed right now.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
       <Card className="bg-white/80 backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Quick Stats</CardTitle>
@@ -189,6 +258,73 @@ export default function ParentDashboard() {
           </div>
         </CardContent>
       </Card>
+
+      <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ShieldAlert className="h-5 w-5 text-rose-600" />
+              Exam Readiness
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {examReadiness.length > 0 ? (
+              examReadiness.map((item) => (
+                <div key={item.exam.id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{item.exam.title}</p>
+                      <p className="text-sm text-slate-500">{item.exam.due_date} • {item.exam.daysUntil} days left</p>
+                    </div>
+                    <Badge
+                      className={
+                        item.level === "ready"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : item.level === "watch"
+                            ? "bg-amber-100 text-amber-700"
+                            : "bg-red-100 text-red-700"
+                      }
+                    >
+                      {item.readinessScore.toFixed(0)}%
+                    </Badge>
+                  </div>
+                  <div className="mt-3 grid gap-3 md:grid-cols-3 text-sm text-slate-600">
+                    <div>Marks: {item.averageMarks?.toFixed(1) ?? "N/A"}%</div>
+                    <div>Attendance: {item.attendance?.toFixed(1) ?? "N/A"}%</div>
+                    <div>Study hours: {item.weeklyStudyHours.toFixed(1)}h</div>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-slate-500">No upcoming exam-type assignments are visible yet.</p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <MessageSquareShare className="h-5 w-5 text-blue-600" />
+              Teacher Communication History
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {communicationHistory.length > 0 ? (
+              communicationHistory.slice(0, 6).map((message) => (
+                <div key={message.id} className="rounded-xl border border-slate-200 p-4">
+                  <p className="font-semibold text-slate-900">{message.subject_name || "Teacher update"}</p>
+                  <p className="mt-2 text-sm text-slate-600">{message.message}</p>
+                  <p className="mt-2 text-xs text-slate-400">
+                    {new Date(message.created_date || Date.now()).toLocaleString()}
+                  </p>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-slate-500">No teacher-parent communication history is available yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

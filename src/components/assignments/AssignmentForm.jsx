@@ -104,6 +104,10 @@ export default function AssignmentForm({ assignment, subjects, onClose }) {
                 <SelectContent>
                   <SelectItem value="assignment">Assignment</SelectItem>
                   <SelectItem value="quiz">Quiz</SelectItem>
+                  <SelectItem value="test">Test</SelectItem>
+                  <SelectItem value="exam">Exam</SelectItem>
+                  <SelectItem value="midterm">Midterm</SelectItem>
+                  <SelectItem value="final">Final</SelectItem>
                   <SelectItem value="project">Project</SelectItem>
                   <SelectItem value="lab">Lab</SelectItem>
                 </SelectContent>

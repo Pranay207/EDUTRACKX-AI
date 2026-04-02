@@ -35,6 +35,18 @@ export default function StudyPlanner() {
     initialData: [],
   });
 
+  const { data: assignments = [] } = useQuery({
+    queryKey: ['assignments'],
+    queryFn: () => entities.Assignment.list('-due_date'),
+    initialData: [],
+  });
+
+  const { data: assignmentSubmissions = [] } = useQuery({
+    queryKey: ['assignment-submissions'],
+    queryFn: () => entities.AssignmentSubmission.list('-submitted_at'),
+    initialData: [],
+  });
+
   const saveSessionMutation = useMutation({
     mutationFn: (data) => entities.StudySession.create(data),
     onSuccess: () => {
@@ -123,6 +135,8 @@ export default function StudyPlanner() {
           subjects={subjects}
           marks={marks}
           studySessions={studySessions}
+          assignments={assignments}
+          assignmentSubmissions={assignmentSubmissions}
         />
       )}
 

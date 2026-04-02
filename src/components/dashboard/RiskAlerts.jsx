@@ -79,6 +79,19 @@ export default function RiskAlerts({ alerts, subjects, onDismiss, onViewDetails 
                       </div>
                     )}
 
+                    {(alert.danger_score || alert.fail_likelihood || alert.days_until_exam !== null) && (
+                      <div className="mb-2 flex flex-wrap gap-3 text-xs font-medium">
+                        {alert.danger_score ? <span>Danger score: {alert.danger_score}/100</span> : null}
+                        {alert.fail_likelihood ? <span>Failure likelihood: {alert.fail_likelihood}%</span> : null}
+                        {alert.days_until_exam !== null && alert.days_until_exam !== undefined ? (
+                          <span>
+                            Exam window: {alert.days_until_exam} day{alert.days_until_exam === 1 ? "" : "s"}
+                            {alert.exam_title ? ` to ${alert.exam_title}` : ""}
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
+
                     {alert.suggestions && alert.suggestions.length > 0 && (
                       <div className="mt-2 space-y-1">
                         <p className="text-xs font-semibold flex items-center gap-1">

@@ -1,13 +1,18 @@
 import React, { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { entities } from "@/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/AuthContext";
 import {
   buildTeacherStudentDirectory,
   filterTeacherSubjects,
   useAcademicEntities,
 } from "@/lib/portalData";
+import { buildTeacherActionQueue } from "@/lib/teacherIntelligence";
 
 const STATUS_COLORS = {
   "On Track": "bg-emerald-100 text-emerald-700",
@@ -17,8 +22,10 @@ const STATUS_COLORS = {
 
 export default function TeacherStudents() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const { subjects, marks, attendance, enrollments, assignments } = useAcademicEntities();
   const [selectedKey, setSelectedKey] = useState("");
+  const [noteText, setNoteText] = useState("");
 
   const teacherSubjects = filterTeacherSubjects(subjects, user);
   const students = useMemo(
@@ -33,6 +40,28 @@ export default function TeacherStudents() {
     [subjects, teacherSubjects, enrollments, marks, attendance]
   );
   const selectedStudent = students.find((student) => student.studentKey === selectedKey);
+  const actionQueue = buildTeacherActionQueue(students);
+  const selectedAction = actionQueue.find((row) => row.student.studentKey === selectedKey) || null;
+
+  const { data: teacherNotes = [] } = useQuery({
+    queryKey: ["teacher-student-notes"],
+    queryFn: () => entities.TeacherStudentNote.list("-created_date"),
+    initialData: [],
+  });
+
+  const saveNoteMutation = useMutation({
+    mutationFn: (payload) => entities.TeacherStudentNote.create(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["teacher-student-notes"] });
+      setNoteText("");
+    },
+  });
+
+  const scopedNotes = teacherNotes.filter(
+    (note) =>
+      String(note.teacher_email || "").toLowerCase() === String(user?.email || "").toLowerCase() &&
+      String(note.student_key || "") === String(selectedKey || "")
+  );
 
   return (
     <div className="space-y-6">
@@ -172,6 +201,65 @@ export default function TeacherStudents() {
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+              <Card className="border border-slate-200 bg-slate-50">
+                <CardHeader>
+                  <CardTitle className="text-lg">Suggested Next Step</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-slate-700">
+                    {selectedAction?.recommendation || "No immediate intervention suggestion for this student yet."}
+                  </p>
+                </CardContent>
+              </Card>
+
+              <Card className="border border-slate-200 bg-slate-50">
+                <CardHeader>
+                  <CardTitle className="text-lg">Teacher Notes</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="teacherNote">Add a private note</Label>
+                    <Textarea
+                      id="teacherNote"
+                      value={noteText}
+                      onChange={(event) => setNoteText(event.target.value)}
+                      placeholder="Participation, follow-up needed, parent call, behavior note, revision advice..."
+                      rows={4}
+                    />
+                  </div>
+                  <Button
+                    onClick={() =>
+                      saveNoteMutation.mutate({
+                        teacher_email: user?.email || "",
+                        student_key: selectedStudent.studentKey,
+                        student_name: selectedStudent.studentName,
+                        note: noteText.trim(),
+                      })
+                    }
+                    disabled={!noteText.trim() || saveNoteMutation.isPending}
+                  >
+                    Save Note
+                  </Button>
+
+                  <div className="space-y-2">
+                    {scopedNotes.length > 0 ? (
+                      scopedNotes.map((note) => (
+                        <div key={note.id} className="rounded-lg border border-slate-200 bg-white p-3">
+                          <p className="text-xs text-slate-400">
+                            {new Date(note.created_date || Date.now()).toLocaleString()}
+                          </p>
+                          <p className="mt-2 text-sm text-slate-700">{note.note}</p>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-sm text-slate-500">No teacher notes for this student yet.</p>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
             </div>
           </CardContent>
         </Card>

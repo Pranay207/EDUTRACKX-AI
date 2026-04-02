@@ -17,9 +17,11 @@ import AIInsights from "../components/dashboard/AIInsights";
 import RiskAlerts from "../components/dashboard/RiskAlerts";
 import MotivationalCard from "../components/dashboard/MotivationalCard";
 import PeerBenchmark from "../components/dashboard/PeerBenchmark";
+import PredictiveFailurePanel from "../components/dashboard/PredictiveFailurePanel";
 import PointsWidget from "../components/gamification/PointsWidget";
 import AchievementUnlock from "../components/gamification/AchievementUnlock";
 import { checkAchievements } from "../components/gamification/GamificationHooks";
+import { buildSubjectRiskProfiles } from "@/lib/academicIntelligence";
 
 const FALLBACK_AI_MARKERS = [
   "This feature is running in Supabase compatibility mode",
@@ -177,6 +179,14 @@ export default function Dashboard() {
     studentSubjectIds
   );
   const scopedPointsTransactions = scopeStudentRecords(pointsTransactions, studentEmail, studentSubjectIds);
+  const subjectRiskProfiles = buildSubjectRiskProfiles({
+    subjects: scopedSubjects,
+    marks: scopedMarks,
+    attendance: scopedAttendance,
+    studySessions: scopedStudySessions,
+    assignments: scopedAssignments,
+    assignmentSubmissions: [],
+  });
 
   const dismissInterventionMutation = useMutation({
     mutationFn: (id) => entities.AIIntervention.update(id, { is_dismissed: true, is_read: true }),
@@ -186,11 +196,11 @@ export default function Dashboard() {
   });
 
   useEffect(() => {
-    if (scopedSubjects.length > 0 && scopedMarks.length > 0) {
+    if (scopedSubjects.length > 0 && (scopedMarks.length > 0 || scopedAttendance.length > 0 || scopedStudySessions.length > 0)) {
       performRiskAnalysis();
       showPeriodicMotivation();
     }
-  }, [scopedSubjects.length, scopedMarks.length]);
+  }, [scopedSubjects.length, scopedMarks.length, scopedAttendance.length, scopedStudySessions.length]);
 
   useEffect(() => {
     if (scopedMarks.length > 0 && scopedStudySessions.length > 0 && scopedAssignments.length > 0 && scopedSubjects.length > 0) {
@@ -201,30 +211,10 @@ export default function Dashboard() {
   const performRiskAnalysis = async () => {
     setAnalyzing(true);
     try {
-      const subjectPerformance = scopedSubjects
-        .map((subject) => {
-          const subjectMarks = scopedMarks.filter((mark) => normalizeId(mark.subject_id) === normalizeId(subject.id));
-          if (subjectMarks.length === 0) return null;
-
-          const avgScore = subjectMarks.reduce((sum, mark) => sum + safePercentage(mark), 0) / subjectMarks.length;
-          const totalWeightage = subjectMarks.reduce((sum, mark) => sum + toNumber(mark.weightage, 0), 0);
-
-          return {
-            subject,
-            avgScore,
-            totalWeightage,
-            hasEnoughData: subjectMarks.length >= 2,
-            marksCount: subjectMarks.length,
-            recentMarks: subjectMarks.slice(0, 3),
-          };
-        })
-        .filter(Boolean);
-
-      const atRiskSubjects = subjectPerformance.filter(
-        (subjectPerformanceItem) =>
-          subjectPerformanceItem.hasEnoughData &&
-          (subjectPerformanceItem.avgScore < 70 ||
-            (subjectPerformanceItem.avgScore < 75 && subjectPerformanceItem.totalWeightage > 40))
+      const atRiskSubjects = subjectRiskProfiles.filter(
+        (profile) =>
+          profile.dangerScore >= 55 &&
+          (profile.marksCount >= 2 || profile.attendancePercentage !== null || profile.totalStudyHours > 0)
       );
 
       const existingInterventions = scopedInterventions.filter(
@@ -244,10 +234,16 @@ export default function Dashboard() {
             name: riskSubject.subject.name,
             credits: riskSubject.subject.credits,
           },
-          currentAverage: Number(riskSubject.avgScore.toFixed(1)),
+          currentAverage: Number((riskSubject.averageMarks ?? 0).toFixed(1)),
+          attendancePercentage: riskSubject.attendancePercentage,
+          totalStudyHours: Number(riskSubject.totalStudyHours.toFixed(1)),
+          dangerScore: Math.round(riskSubject.dangerScore),
+          examDaysRemaining: riskSubject.nextExam?.daysUntil ?? null,
           assessmentCount: riskSubject.marksCount,
-          totalWeightage: riskSubject.totalWeightage,
-          recentMarks: riskSubject.recentMarks.map((mark) => ({
+          recentMarks: scopedMarks
+            .filter((mark) => normalizeId(mark.subject_id) === normalizeId(riskSubject.subject.id))
+            .slice(0, 3)
+            .map((mark) => ({
             title: mark.title || "Assessment",
             score: `${toNumber(mark.marks_obtained, 0)}/${toNumber(mark.max_marks, 0)}`,
             percentage: Number(safePercentage(mark).toFixed(1)),
@@ -262,14 +258,19 @@ export default function Dashboard() {
           title: `${riskSubject.subject.name} Needs Attention`,
           message:
             aiResponse.message ||
-            `Your current average of ${riskSubject.avgScore.toFixed(1)}% indicates you may be at risk.`,
+            `Danger score ${Math.round(riskSubject.dangerScore)}/100: ${riskSubject.subject.name} is trending toward a risky exam outcome.`,
           suggestions: aiResponse.suggestions || [
             "Schedule dedicated study time for this subject",
             "Review recent exam mistakes and understand concepts",
             "Seek help from teacher or study group",
           ],
           predicted_grade: aiResponse.predicted_grade,
-          current_performance: riskSubject.avgScore,
+          current_performance: riskSubject.averageMarks,
+          danger_score: Math.round(riskSubject.dangerScore),
+          fail_likelihood: Math.round(riskSubject.failLikelihood),
+          exam_title: riskSubject.nextExam?.title || "",
+          exam_due_date: riskSubject.nextExam?.due_date || "",
+          days_until_exam: riskSubject.nextExam?.daysUntil ?? null,
           is_read: false,
           is_dismissed: false,
         });
@@ -567,6 +568,10 @@ export default function Dashboard() {
           <div>
             <UpcomingDeadlines deadlines={getUpcomingDeadlines()} subjects={scopedSubjects} />
           </div>
+        </div>
+
+        <div className="mb-8">
+          <PredictiveFailurePanel profiles={subjectRiskProfiles} />
         </div>
 
         <div className="mb-8">
