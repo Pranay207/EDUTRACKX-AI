@@ -1,16 +1,19 @@
 import React from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts";
+import { calculateAttendancePercentage } from "@/lib/portalData";
 
 export default function AttendanceChart({ attendance, subjects }) {
   const subjectData = subjects.map(subject => {
     const subjectAttendance = attendance.filter(a => a.subject_id === subject.id);
-    const present = subjectAttendance.filter(a => a.status === "present").length;
+    const present = subjectAttendance.filter(
+      (a) => a.status === "present" || a.status === "late" || a.status === "excused"
+    ).length;
     const total = subjectAttendance.length;
     
     return {
       name: subject.name,
-      percentage: total > 0 ? ((present / total) * 100).toFixed(1) : 0,
+      percentage: total > 0 ? (calculateAttendancePercentage(subjectAttendance) ?? 0).toFixed(1) : 0,
       present,
       total,
       color: subject.color

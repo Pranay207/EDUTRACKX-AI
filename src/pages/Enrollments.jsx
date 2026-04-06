@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { entities, auth, appLogs } from "@/api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +16,7 @@ import TermForm from "../components/enrollments/TermForm";
 import TermCard from "../components/enrollments/TermCard";
 
 export default function Enrollments() {
+  const { user } = useAuth();
   const normalizeId = (value) => (value === null || value === undefined ? "" : String(value));
   const parseSafeDate = (value) => {
     if (!value) return null;
@@ -27,6 +29,7 @@ export default function Enrollments() {
   const [selectedTerm, setSelectedTerm] = useState(null);
 
   const queryClient = useQueryClient();
+  const isAdmin = String(user?.role || "").toLowerCase() === "admin";
 
   const { data: terms = [] } = useQuery({
     queryKey: ['terms'],
@@ -103,6 +106,16 @@ export default function Enrollments() {
     return isWithinInterval(now, { start, end });
   });
 
+  const visibleTerms = isAdmin
+    ? terms
+    : terms.filter((term) =>
+        enrollments.some((enrollment) => normalizeId(enrollment.term_id) === normalizeId(term.id))
+      );
+
+  const activeVisibleTerm = visibleTerms.find(
+    (term) => normalizeId(term.id) === normalizeId(activeTerm?.id)
+  );
+
   const getEnrollmentsForTerm = (termId) => {
     return enrollments.filter(e => normalizeId(e.term_id) === normalizeId(termId));
   };
@@ -168,20 +181,24 @@ export default function Enrollments() {
           <h1 className="text-3xl font-bold bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-transparent">
             Course Enrollments
           </h1>
-          <p className="text-gray-600 mt-1">Manage your academic terms and course enrollments</p>
+          <p className="text-gray-600 mt-1">
+            {isAdmin ? "Manage academic terms and course enrollments" : "View and manage your course enrollments"}
+          </p>
         </div>
         <div className="flex gap-3">
-          <Button
-            onClick={() => {
-              setEditingTerm(null);
-              setShowTermForm(true);
-            }}
-            variant="outline"
-            className="border-purple-300 text-purple-700 hover:bg-purple-50"
-          >
-            <Calendar className="w-4 h-4 mr-2" />
-            Add Term
-          </Button>
+          {isAdmin ? (
+            <Button
+              onClick={() => {
+                setEditingTerm(null);
+                setShowTermForm(true);
+              }}
+              variant="outline"
+              className="border-purple-300 text-purple-700 hover:bg-purple-50"
+            >
+              <Calendar className="w-4 h-4 mr-2" />
+              Add Term
+            </Button>
+          ) : null}
           <Button
             onClick={() => {
               if (terms.length === 0) {
@@ -223,18 +240,18 @@ export default function Enrollments() {
       )}
 
       {/* Active Term Alert */}
-      {activeTerm && (
+      {activeVisibleTerm && (
         <Alert className="bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-300">
           <GraduationCap className="w-4 h-4 text-blue-600" />
           <AlertDescription>
-            <span className="font-semibold">Current Term: {activeTerm.name}</span>
-            {" "}• {getEnrollmentsForTerm(activeTerm.id).filter(e => e.status === "enrolled").length} active enrollments
+            <span className="font-semibold">Current Term: {activeVisibleTerm.name}</span>
+            {" "}• {getEnrollmentsForTerm(activeVisibleTerm.id).filter(e => e.status === "enrolled").length} active enrollments
           </AlertDescription>
         </Alert>
       )}
 
       {/* Terms Grid */}
-      {terms.length === 0 ? (
+      {isAdmin && terms.length === 0 ? (
         <Card className="p-12 text-center">
           <Calendar className="w-16 h-16 mx-auto mb-4 text-slate-400" />
           <h3 className="text-xl font-semibold text-slate-900 mb-2">No Terms Yet</h3>
@@ -249,14 +266,35 @@ export default function Enrollments() {
             Create First Term
           </Button>
         </Card>
+      ) : !isAdmin && enrollments.length === 0 ? (
+        <Card className="p-12 text-center">
+          <GraduationCap className="w-16 h-16 mx-auto mb-4 text-slate-400" />
+          <h3 className="text-xl font-semibold text-slate-900 mb-2">No Enrollments Yet</h3>
+          <p className="text-slate-600 mb-4">
+            Your account is new, so no courses are attached yet. Enroll in a course to start seeing your term details.
+          </p>
+          <Button
+            onClick={() => {
+              if (terms.length === 0) {
+                alert("No academic term has been created yet. Please contact your admin.");
+                return;
+              }
+              setShowEnrollmentForm(true);
+            }}
+            className="bg-gradient-to-r from-blue-600 to-indigo-600"
+          >
+            <Plus className="w-4 h-4 mr-2" />
+            Enroll in First Course
+          </Button>
+        </Card>
       ) : (
         <div className="space-y-6">
-          {terms.map(term => {
+          {visibleTerms.map(term => {
             const termEnrollments = getEnrollmentsForTerm(term.id);
             const activeEnrollments = termEnrollments.filter(e => e.status === "enrolled");
             const completedEnrollments = termEnrollments.filter(e => e.status === "completed");
             const termGPA = calculateTermGPA(term.id);
-            const isActive = activeTerm?.id === term.id;
+            const isActive = activeVisibleTerm?.id === term.id;
 
             return (
               <TermCard
@@ -308,7 +346,7 @@ export default function Enrollments() {
             <CardContent className="p-6 text-center">
               <Award className="w-10 h-10 mx-auto mb-3 text-purple-600" />
               <p className="text-3xl font-bold text-purple-700">
-                {terms.length}
+                {visibleTerms.length}
               </p>
               <p className="text-sm text-purple-600">Total Terms</p>
             </CardContent>
@@ -319,7 +357,7 @@ export default function Enrollments() {
               <TrendingUp className="w-10 h-10 mx-auto mb-3 text-orange-600" />
               <p className="text-3xl font-bold text-orange-700">
                 {(() => {
-                  const completedTerms = terms.filter(t => {
+                  const completedTerms = visibleTerms.filter(t => {
                     const gpa = calculateTermGPA(t.id);
                     return gpa !== null;
                   });

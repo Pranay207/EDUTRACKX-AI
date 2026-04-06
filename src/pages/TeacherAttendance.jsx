@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Save } from "lucide-react";
 import { entities } from "@/api";
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
+  attendanceBelongsToStudent,
   buildTeacherStudentRows,
   calculateAttendancePercentage,
   filterTeacherSubjects,
@@ -25,16 +26,53 @@ export default function TeacherAttendance() {
   const teacherSubjects = filterTeacherSubjects(subjects, user);
   const [selectedSubjectId, setSelectedSubjectId] = useState(normalizeId(teacherSubjects[0]?.id));
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split("T")[0]);
+  const [statusMap, setStatusMap] = useState({});
+
+  useEffect(() => {
+    if (!teacherSubjects.length) {
+      if (selectedSubjectId) {
+        setSelectedSubjectId("");
+      }
+      return;
+    }
+
+    const hasSelectedSubject = teacherSubjects.some(
+      (subject) => normalizeId(subject.id) === normalizeId(selectedSubjectId)
+    );
+
+    if (!hasSelectedSubject) {
+      setSelectedSubjectId(normalizeId(teacherSubjects[0]?.id));
+    }
+  }, [selectedSubjectId, teacherSubjects]);
+
+  useEffect(() => {
+    setStatusMap({});
+  }, [selectedDate, selectedSubjectId]);
 
   const selectedSubject =
     teacherSubjects.find((subject) => normalizeId(subject.id) === normalizeId(selectedSubjectId)) || teacherSubjects[0];
-  const roster = buildTeacherStudentRows({
-    subjects,
-    teacherSubjects: selectedSubject ? [selectedSubject] : [],
-    enrollments,
-    marks,
-    attendance,
-  });
+  const roster = useMemo(
+    () =>
+      buildTeacherStudentRows({
+        subjects,
+        teacherSubjects: selectedSubject ? [selectedSubject] : [],
+        enrollments,
+        marks,
+        attendance,
+      })
+        .filter((student) => student.studentEmail || student.studentKey)
+        .sort((left, right) => {
+          const leftRoll = String(left.rollNumber || "");
+          const rightRoll = String(right.rollNumber || "");
+          if (leftRoll && rightRoll && leftRoll !== rightRoll) {
+            return leftRoll.localeCompare(rightRoll, undefined, { numeric: true, sensitivity: "base" });
+          }
+          return String(left.studentName || "").localeCompare(String(right.studentName || ""), undefined, {
+            sensitivity: "base",
+          });
+        }),
+    [attendance, enrollments, marks, selectedSubject, subjects]
+  );
 
   const existingRecords = attendance.filter(
     (record) =>
@@ -42,26 +80,28 @@ export default function TeacherAttendance() {
       String(record.date || "").startsWith(selectedDate)
   );
 
-  const [statusMap, setStatusMap] = useState({});
-
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!selectedSubject) return null;
 
       await Promise.all(
         roster.map((student) => {
+          if (!student.studentEmail && !student.studentKey) {
+            return null;
+          }
+
           const status =
             statusMap[student.studentKey] ||
             existingRecords.find(
               (record) =>
-                (record.student_email || record.created_by) === student.studentEmail &&
+                attendanceBelongsToStudent(record, student) &&
                 normalizeId(record.subject_id) === normalizeId(selectedSubject.id)
             )?.status ||
             "present";
 
           const existingRecord = existingRecords.find(
             (record) =>
-              (record.student_email || record.created_by) === student.studentEmail &&
+              attendanceBelongsToStudent(record, student) &&
               normalizeId(record.subject_id) === normalizeId(selectedSubject.id)
           );
 
@@ -71,6 +111,7 @@ export default function TeacherAttendance() {
             status,
             student_email: student.studentEmail,
             student_name: student.studentName,
+            student_id: student.studentKey,
           };
 
           if (existingRecord?.id) {
@@ -83,6 +124,7 @@ export default function TeacherAttendance() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      setStatusMap({});
     },
   });
 
@@ -99,9 +141,9 @@ export default function TeacherAttendance() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-3xl font-bold text-transparent">
-            Teacher Attendance
+            Attendance Editor
           </h1>
-          <p className="mt-1 text-slate-600">Mark daily attendance and monitor students below 75% attendance.</p>
+          <p className="mt-1 text-slate-600">Mark or update daily attendance and monitor students below 75% attendance.</p>
         </div>
         <Button onClick={() => saveMutation.mutate()} disabled={!selectedSubject || saveMutation.isPending}>
           <Save className="mr-2 h-4 w-4" />
@@ -135,10 +177,13 @@ export default function TeacherAttendance() {
           <CardTitle>Mark Attendance</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {!selectedSubject ? (
+            <p className="text-sm text-slate-500">Select a subject to start marking attendance.</p>
+          ) : null}
           {roster.map((student) => {
             const value =
               statusMap[student.studentKey] ||
-              existingRecords.find((record) => (record.student_email || record.created_by) === student.studentEmail)
+              existingRecords.find((record) => attendanceBelongsToStudent(record, student))
                 ?.status ||
               "present";
 
@@ -150,6 +195,13 @@ export default function TeacherAttendance() {
                 <div>
                   <p className="font-semibold text-slate-900">{student.studentName}</p>
                   <p className="text-sm text-slate-500">{student.studentEmail || "No email"}</p>
+                  {student.rollNumber || student.className || student.sectionName ? (
+                    <p className="text-xs text-slate-400">
+                      {[student.rollNumber ? `Roll ${student.rollNumber}` : "", student.className, student.sectionName]
+                        .filter(Boolean)
+                        .join(" • ")}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {STATUS_OPTIONS.map((status) => (

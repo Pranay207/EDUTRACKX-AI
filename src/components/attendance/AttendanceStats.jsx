@@ -1,15 +1,16 @@
 import React from "react";
 import StatsCard from "../dashboard/StatsCard";
 import { Calendar, CheckCircle, XCircle, Clock } from "lucide-react";
+import { calculateAttendancePercentage } from "@/lib/portalData";
 
 export default function AttendanceStats({ attendance, subjects }) {
   const calculateStats = () => {
     const total = attendance.length;
-    const present = attendance.filter(a => a.status === "present").length;
+    const present = attendance.filter(a => a.status === "present" || a.status === "late" || a.status === "excused").length;
     const absent = attendance.filter(a => a.status === "absent").length;
     const late = attendance.filter(a => a.status === "late").length;
     
-    const presentPercentage = total > 0 ? ((present / total) * 100).toFixed(1) : 0;
+    const presentPercentage = calculateAttendancePercentage(attendance)?.toFixed(1) || 0;
     
     return { total, present, absent, late, presentPercentage };
   };
@@ -19,9 +20,8 @@ export default function AttendanceStats({ attendance, subjects }) {
     
     const subjectStats = subjects.map(subject => {
       const subjectAttendance = attendance.filter(a => a.subject_id === subject.id);
-      const present = subjectAttendance.filter(a => a.status === "present").length;
       const total = subjectAttendance.length;
-      const percentage = total > 0 ? (present / total) * 100 : 100;
+      const percentage = total > 0 ? calculateAttendancePercentage(subjectAttendance) ?? 100 : 100;
       
       return { subject, percentage, total };
     }).filter(s => s.total > 0);

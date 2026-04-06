@@ -106,7 +106,7 @@ export default function Assignments() {
     }
 
     if (!enrolledSubjectIds.size) {
-      return assignments;
+      return [];
     }
 
     return assignments.filter((assignment) => enrolledSubjectIds.has(String(assignment.subject_id)));
@@ -280,8 +280,17 @@ export default function Assignments() {
           {filteredAssignments.length === 0 && (
             <Card className="p-12 text-center">
               <p className="text-slate-600">
-                {isStudentView ? "No assignments found for your enrolled subjects." : "No assignments found"}
+                {isStudentView
+                  ? enrolledSubjectIds.size
+                    ? "No assignments found for your enrolled subjects."
+                    : "You are not enrolled in any courses yet, so there are no assignments to show."
+                  : "No assignments found"}
               </p>
+              {isStudentView && !enrolledSubjectIds.size ? (
+                <Button onClick={() => (window.location.href = "/Enrollments")} variant="outline" className="mt-4">
+                  View Enrollments
+                </Button>
+              ) : null}
               {isStudentView ? null : (
                 <Button
                   onClick={() => setShowForm(true)}

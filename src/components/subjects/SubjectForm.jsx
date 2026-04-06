@@ -18,6 +18,8 @@ export default function SubjectForm({ subject, onClose }) {
     code: "",
     credits: 3,
     teacher: "",
+    class_name: "",
+    section_name: "",
     semester: "",
     target_grade: "",
     color: SUBJECT_COLORS[0]
@@ -109,6 +111,27 @@ export default function SubjectForm({ subject, onClose }) {
                 value={formData.teacher}
                 onChange={(e) => setFormData({...formData, teacher: e.target.value})}
                 placeholder="e.g., Dr. Smith"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="class_name">Class</Label>
+              <Input
+                id="class_name"
+                value={formData.class_name || ""}
+                onChange={(e) => setFormData({...formData, class_name: e.target.value})}
+                placeholder="e.g., Grade 10"
+              />
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="section_name">Section</Label>
+              <Input
+                id="section_name"
+                value={formData.section_name || ""}
+                onChange={(e) => setFormData({...formData, section_name: e.target.value})}
+                placeholder="e.g., A"
               />
             </div>
             <div className="space-y-2">

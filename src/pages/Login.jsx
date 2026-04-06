@@ -46,6 +46,8 @@ export default function Login({ forcedRole = "" }) {
     setForm((current) => ({ ...current, [field]: event.target.value }));
   };
 
+  const isStudentPortal = role === "student";
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     setLoading(true);
@@ -55,8 +57,9 @@ export default function Login({ forcedRole = "" }) {
     try {
       if (mode === "signin") {
         const currentUser = await signIn({
-          email: form.email.trim(),
+          identifier: form.email.trim(),
           password: form.password,
+          role,
         });
         navigate(redirectTo || getDefaultPageForRole(currentUser?.role || role), { replace: true });
         return;
@@ -199,7 +202,9 @@ export default function Login({ forcedRole = "" }) {
                   </h2>
                   <p className="mt-2 text-sm text-white/55">
                     {mode === "signin"
-                      ? `Use your ${selectedRole.label.toLowerCase()} email and password to open the app.`
+                      ? isStudentPortal
+                        ? "Use your student email or roll number together with your password to open the app."
+                        : `Use your ${selectedRole.label.toLowerCase()} email and password to open the app.`
                       : "Your name and email will appear in the profile page after sign up."}
                   </p>
                 </div>
@@ -234,14 +239,18 @@ export default function Login({ forcedRole = "" }) {
 
                   <div className="space-y-2">
                     <Label htmlFor="email" className="text-white/80">
-                      Email
+                      {mode === "signin" && isStudentPortal ? "Email or Roll Number" : "Email"}
                     </Label>
                     <Input
                       id="email"
-                      type="email"
+                      type={mode === "signin" && isStudentPortal ? "text" : "email"}
                       value={form.email}
                       onChange={updateField("email")}
-                      placeholder="name@school.edu"
+                      placeholder={
+                        mode === "signin" && isStudentPortal
+                          ? "Enter email or roll number"
+                          : "name@school.edu"
+                      }
                       className="h-11 border-white/10 bg-white/5 text-white placeholder:text-white/35"
                     />
                   </div>

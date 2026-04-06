@@ -1,13 +1,32 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { entities } from "@/api";
 import * as aiService from "@/api/aiService";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { useAuth } from "@/lib/AuthContext";
-import { normalizeId, toNumber } from "@/lib/portalData";
+import {
+  buildClassSectionOverview,
+  calculateAttendancePercentage,
+  calculateAveragePercentage,
+  getRiskStatus,
+  normalizeId,
+  toNumber,
+} from "@/lib/portalData";
 import { Button } from "@/components/ui/button";
-import { BookOpen, Calendar, Clock, TrendingUp, AlertCircle } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  AlertCircle,
+  BookOpen,
+  Calendar,
+  ClipboardList,
+  Clock,
+  GraduationCap,
+  ShieldAlert,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 
 import StatsCard from "../components/dashboard/StatsCard";
 import PerformanceChart from "../components/dashboard/PerformanceChart";
@@ -104,6 +123,142 @@ function scopeStudentRecords(records = [], studentEmail, subjectIds = new Set())
   });
 }
 
+function getRecordStudentKey(record = {}) {
+  return lower(
+    record.student_email ||
+      record.studentEmail ||
+      record.created_by ||
+      record.email ||
+      record.student_id ||
+      record.studentId
+  );
+}
+
+function buildAdminStudentSnapshots({ enrollments = [], marks = [], attendance = [], subjects = [] }) {
+  const subjectMap = new Map(subjects.map((subject) => [normalizeId(subject.id), subject]));
+  const snapshots = new Map();
+
+  enrollments
+    .filter((enrollment) => enrollment.status !== "dropped")
+    .forEach((enrollment, index) => {
+      const key =
+        getRecordStudentKey(enrollment) ||
+        normalizeId(enrollment.id) ||
+        `student-${index}`;
+
+      const current = snapshots.get(key) || {
+        key,
+        studentName:
+          enrollment.student_name ||
+          enrollment.studentEmail ||
+          enrollment.student_email ||
+          `Student ${index + 1}`,
+        studentEmail: enrollment.student_email || enrollment.studentEmail || "",
+        subjectIds: new Set(),
+      };
+
+      current.subjectIds.add(normalizeId(enrollment.subject_id));
+      snapshots.set(key, current);
+    });
+
+  return [...snapshots.values()]
+    .map((student) => {
+      const studentMarks = marks.filter((mark) => {
+        const markOwner = getRecordStudentKey(mark);
+        return markOwner
+          ? markOwner === student.key
+          : student.subjectIds.has(normalizeId(mark.subject_id));
+      });
+
+      const studentAttendance = attendance.filter((record) => {
+        const recordOwner = getRecordStudentKey(record);
+        return recordOwner
+          ? recordOwner === student.key
+          : student.subjectIds.has(normalizeId(record.subject_id));
+      });
+
+      const averageMarks = calculateAveragePercentage(studentMarks);
+      const attendanceRate = calculateAttendancePercentage(studentAttendance);
+      const status = getRiskStatus(attendanceRate, averageMarks);
+
+      return {
+        ...student,
+        subjects: [...student.subjectIds]
+          .map((subjectId) => subjectMap.get(subjectId))
+          .filter(Boolean),
+        subjectCount: student.subjectIds.size,
+        markCount: studentMarks.length,
+        attendanceCount: studentAttendance.length,
+        averageMarks,
+        attendanceRate,
+        status,
+      };
+    })
+    .sort((left, right) => {
+      const statusOrder = { Critical: 0, "At Risk": 1, "On Track": 2 };
+      return (statusOrder[left.status] ?? 99) - (statusOrder[right.status] ?? 99);
+    });
+}
+
+function buildAdminSubjectHealth({ subjects = [], marks = [], attendance = [], enrollments = [] }) {
+  return subjects
+    .map((subject) => {
+      const subjectId = normalizeId(subject.id);
+      const subjectMarks = marks.filter((mark) => normalizeId(mark.subject_id) === subjectId);
+      const subjectAttendance = attendance.filter((record) => normalizeId(record.subject_id) === subjectId);
+      const activeEnrollments = enrollments.filter(
+        (enrollment) => normalizeId(enrollment.subject_id) === subjectId && enrollment.status !== "dropped"
+      );
+      const averageMarks = calculateAveragePercentage(subjectMarks);
+      const attendanceRate = calculateAttendancePercentage(subjectAttendance);
+      const riskStatus = getRiskStatus(attendanceRate, averageMarks);
+
+      return {
+        id: subject.id,
+        name: subject.name,
+        teacher: subject.teacher || subject.teacher_email || "Unassigned",
+        students: activeEnrollments.length,
+        averageMarks,
+        attendanceRate,
+        riskStatus,
+      };
+    })
+    .sort((left, right) => (left.averageMarks ?? 0) - (right.averageMarks ?? 0));
+}
+
+function buildAdminRecentActivity({ attendance = [], assignments = [], interventions = [], subjects = [] }) {
+  const subjectMap = new Map(subjects.map((subject) => [normalizeId(subject.id), subject]));
+
+  const items = [
+    ...attendance.slice(0, 8).map((record) => ({
+      id: `attendance-${record.id || Math.random()}`,
+      title: `Attendance ${record.status || "updated"}`,
+      subtitle:
+        `${record.student_name || record.student_email || "Student"} • ${
+          subjectMap.get(normalizeId(record.subject_id))?.name || "Unknown subject"
+        }`,
+      timestamp: record.date || record.created_date,
+    })),
+    ...assignments.slice(0, 8).map((assignment) => ({
+      id: `assignment-${assignment.id || Math.random()}`,
+      title: assignment.title || "Assignment updated",
+      subtitle: subjectMap.get(normalizeId(assignment.subject_id))?.name || "Unknown subject",
+      timestamp: assignment.due_date || assignment.created_date,
+    })),
+    ...interventions.slice(0, 8).map((intervention) => ({
+      id: `intervention-${intervention.id || Math.random()}`,
+      title: intervention.title || intervention.type || "Intervention",
+      subtitle: intervention.student_email || intervention.student_name || "Student support item",
+      timestamp: intervention.created_date,
+    })),
+  ];
+
+  return items
+    .filter((item) => item.timestamp)
+    .sort((left, right) => String(right.timestamp).localeCompare(String(left.timestamp)))
+    .slice(0, 8);
+}
+
 export default function Dashboard() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -160,6 +315,8 @@ export default function Dashboard() {
   });
 
   const studentEmail = lower(user?.email);
+  const normalizedRole = lower(user?.role);
+  const isAdmin = normalizedRole === "admin";
   const studentSubjectIds = resolveStudentSubjectIds(subjects, enrollments, studentEmail, [
     marks,
     attendance,
@@ -179,6 +336,10 @@ export default function Dashboard() {
     studentSubjectIds
   );
   const scopedPointsTransactions = scopeStudentRecords(pointsTransactions, studentEmail, studentSubjectIds);
+  const scopedEnrollments = enrollments.filter((enrollment) => {
+    const ownerEmail = lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by);
+    return ownerEmail === studentEmail && String(enrollment.status || "").toLowerCase() !== "dropped";
+  });
   const subjectRiskProfiles = buildSubjectRiskProfiles({
     subjects: scopedSubjects,
     marks: scopedMarks,
@@ -188,6 +349,23 @@ export default function Dashboard() {
     assignmentSubmissions: [],
   });
 
+  const adminStudentSnapshots = useMemo(
+    () => buildAdminStudentSnapshots({ enrollments, marks, attendance, subjects }),
+    [attendance, enrollments, marks, subjects]
+  );
+  const adminSubjectHealth = useMemo(
+    () => buildAdminSubjectHealth({ subjects, marks, attendance, enrollments }),
+    [attendance, enrollments, marks, subjects]
+  );
+  const adminClassSections = useMemo(
+    () => buildClassSectionOverview({ subjects, enrollments }),
+    [enrollments, subjects]
+  );
+  const adminRecentActivity = useMemo(
+    () => buildAdminRecentActivity({ attendance, assignments, interventions, subjects }),
+    [assignments, attendance, interventions, subjects]
+  );
+
   const dismissInterventionMutation = useMutation({
     mutationFn: (id) => entities.AIIntervention.update(id, { is_dismissed: true, is_read: true }),
     onSuccess: () => {
@@ -196,17 +374,19 @@ export default function Dashboard() {
   });
 
   useEffect(() => {
+    if (isAdmin) return;
     if (scopedSubjects.length > 0 && (scopedMarks.length > 0 || scopedAttendance.length > 0 || scopedStudySessions.length > 0)) {
       performRiskAnalysis();
       showPeriodicMotivation();
     }
-  }, [scopedSubjects.length, scopedMarks.length, scopedAttendance.length, scopedStudySessions.length]);
+  }, [isAdmin, scopedSubjects.length, scopedMarks.length, scopedAttendance.length, scopedStudySessions.length]);
 
   useEffect(() => {
+    if (isAdmin) return;
     if (scopedMarks.length > 0 && scopedStudySessions.length > 0 && scopedAssignments.length > 0 && scopedSubjects.length > 0) {
       checkForNewAchievements();
     }
-  }, [scopedMarks.length, scopedStudySessions.length, scopedAssignments.length, scopedSubjects.length]);
+  }, [isAdmin, scopedMarks.length, scopedStudySessions.length, scopedAssignments.length, scopedSubjects.length]);
 
   const performRiskAnalysis = async () => {
     setAnalyzing(true);
@@ -468,6 +648,298 @@ export default function Dashboard() {
         new Date(transaction.date || transaction.created_date).toDateString() === new Date().toDateString()
     )
     .reduce((sum, transaction) => sum + toNumber(transaction.points, 0), 0);
+
+  if (isAdmin) {
+    const activeStudents = adminStudentSnapshots.length;
+    const activeTeachers = new Set(
+      subjects
+        .map((subject) => lower(subject.teacher_email || subject.teacher || subject.created_by))
+        .filter(Boolean)
+    ).size;
+    const atRiskStudents = adminStudentSnapshots.filter((student) => student.status !== "On Track");
+    const criticalStudents = adminStudentSnapshots.filter((student) => student.status === "Critical");
+    const overallAttendance =
+      calculateAttendancePercentage(attendance)?.toFixed(1) || "0.0";
+    const overallAverageMarks =
+      calculateAveragePercentage(marks)?.toFixed(1) || "0.0";
+    const pendingAssignments = assignments.filter((assignment) => assignment.status !== "completed");
+    const recentInterventions = interventions.filter((item) => !item.is_dismissed).slice(0, 5);
+    const weakestSubjects = adminSubjectHealth.slice(0, 5);
+
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 p-6">
+        <div className="mx-auto max-w-7xl space-y-6">
+          <div>
+            <h1 className="bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-4xl font-bold text-transparent">
+              Admin Dashboard
+            </h1>
+            <p className="mt-2 text-slate-600">
+              Institution-wide visibility across students, teachers, attendance, marks, and operational risk.
+            </p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <StatsCard
+              title="Active Students"
+              value={activeStudents}
+              subtitle={`${criticalStudents.length} critical`}
+              icon={GraduationCap}
+              color="from-indigo-500 to-blue-600"
+            />
+            <StatsCard
+              title="Active Teachers"
+              value={activeTeachers}
+              subtitle={`${subjects.length} subjects across ${adminClassSections.length} class-sections`}
+              icon={Users}
+              color="from-emerald-500 to-teal-600"
+            />
+            <StatsCard
+              title="Institution Avg"
+              value={`${overallAverageMarks}%`}
+              subtitle={`${overallAttendance}% attendance`}
+              icon={TrendingUp}
+              color="from-purple-500 to-violet-600"
+            />
+            <StatsCard
+              title="Open Risks"
+              value={atRiskStudents.length}
+              subtitle={`${pendingAssignments.length} pending assignments`}
+              icon={ShieldAlert}
+              color="from-amber-500 to-orange-600"
+            />
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+            <Card className="bg-white/80 backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Admin Action Center</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-3 md:grid-cols-2">
+                <Button asChild className="justify-start">
+                  <Link to={createPageUrl("TeacherAttendance")}>
+                    <Calendar className="mr-2 h-4 w-4" />
+                    Edit Attendance
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="justify-start">
+                  <Link to={createPageUrl("TeacherMarks")}>
+                    <TrendingUp className="mr-2 h-4 w-4" />
+                    Review Marks
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="justify-start">
+                  <Link to={createPageUrl("TeacherStudents")}>
+                    <Users className="mr-2 h-4 w-4" />
+                    Student Directory
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="justify-start">
+                  <Link to={createPageUrl("TeacherAssignments")}>
+                    <ClipboardList className="mr-2 h-4 w-4" />
+                    Assignment Control
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white/80 backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>System Snapshot</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-sm text-slate-500">Attendance Records</p>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">{attendance.length}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-sm text-slate-500">Assessments Logged</p>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">{marks.length}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-sm text-slate-500">Study Sessions</p>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">{studySessions.length}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-sm text-slate-500">Interventions</p>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">{interventions.length}</p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+            <Card className="bg-white/80 backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Highest Priority Students</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {atRiskStudents.length > 0 ? (
+                  atRiskStudents.slice(0, 6).map((student) => (
+                    <div key={student.key} className="rounded-xl border border-slate-200 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-slate-900">{student.studentName}</p>
+                          <p className="text-sm text-slate-500">{student.studentEmail || "No email"}</p>
+                        </div>
+                        <Badge
+                          className={
+                            student.status === "Critical"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-700"
+                          }
+                        >
+                          {student.status}
+                        </Badge>
+                      </div>
+                      <div className="mt-3 grid gap-3 text-sm text-slate-600 md:grid-cols-3">
+                        <div>Subjects: {student.subjectCount}</div>
+                        <div>Marks: {student.averageMarks?.toFixed(1) ?? "N/A"}%</div>
+                        <div>Attendance: {student.attendanceRate?.toFixed(1) ?? "N/A"}%</div>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-slate-500">No at-risk students are visible right now.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white/80 backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Weakest Subjects</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {weakestSubjects.length > 0 ? (
+                  weakestSubjects.map((subject) => (
+                    <div key={subject.id} className="rounded-xl border border-slate-200 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-slate-900">{subject.name}</p>
+                          <p className="text-sm text-slate-500">{subject.teacher}</p>
+                        </div>
+                        <Badge
+                          className={
+                            subject.riskStatus === "Critical"
+                              ? "bg-red-100 text-red-700"
+                              : subject.riskStatus === "At Risk"
+                                ? "bg-amber-100 text-amber-700"
+                                : "bg-emerald-100 text-emerald-700"
+                          }
+                        >
+                          {subject.riskStatus}
+                        </Badge>
+                      </div>
+                      <div className="mt-3 grid gap-3 text-sm text-slate-600 md:grid-cols-3">
+                        <div>Students: {subject.students}</div>
+                        <div>Marks: {subject.averageMarks?.toFixed(1) ?? "N/A"}%</div>
+                        <div>Attendance: {subject.attendanceRate?.toFixed(1) ?? "N/A"}%</div>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-slate-500">Subject health data will appear as records accumulate.</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
+            <Card className="bg-white/80 backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Classes and Sections</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {adminClassSections.length > 0 ? (
+                  adminClassSections.map((item) => (
+                    <div key={item.key} className="rounded-xl border border-slate-200 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-slate-900">{item.className}</p>
+                          <p className="text-sm text-slate-500">Section {item.sectionName}</p>
+                        </div>
+                        <Badge className="bg-indigo-100 text-indigo-700">{item.students} students</Badge>
+                      </div>
+                      <p className="mt-2 text-sm text-slate-600">{item.subjects} subjects assigned</p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-slate-500">No class or section records have been configured yet.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white/80 backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Recent Activity Feed</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {adminRecentActivity.length > 0 ? (
+                  adminRecentActivity.map((item) => (
+                    <div key={item.id} className="rounded-xl border border-slate-200 p-4">
+                      <p className="font-semibold text-slate-900">{item.title}</p>
+                      <p className="text-sm text-slate-500">{item.subtitle}</p>
+                      <p className="mt-1 text-xs text-slate-400">{item.timestamp}</p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-slate-500">No recent institution activity is available yet.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white/80 backdrop-blur-sm">
+              <CardHeader>
+                <CardTitle>Latest Interventions</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {recentInterventions.length > 0 ? (
+                  recentInterventions.map((item) => (
+                    <div key={item.id} className="rounded-xl border border-slate-200 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-slate-900">{item.title || "Intervention"}</p>
+                          <p className="text-sm text-slate-500">{item.student_email || item.student_name || "Student"}</p>
+                        </div>
+                        <Badge className="bg-blue-100 text-blue-700">{item.type || "alert"}</Badge>
+                      </div>
+                      <p className="mt-2 text-sm text-slate-600">{item.message || "No summary available."}</p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-slate-500">No intervention items have been created yet.</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin && scopedEnrollments.length === 0 && scopedSubjects.length === 0) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 p-6">
+        <div className="mx-auto max-w-5xl">
+          <Card className="border-slate-200 bg-white/85 p-12 text-center shadow-sm">
+            <CardContent className="space-y-4">
+              <GraduationCap className="mx-auto h-16 w-16 text-slate-400" />
+              <div>
+                <h1 className="text-3xl font-bold text-slate-900">Welcome to EduTrackX</h1>
+                <p className="mt-2 text-slate-600">
+                  Your student account is ready, but you are not enrolled in any classes yet.
+                </p>
+              </div>
+              <div className="flex justify-center">
+                <Button asChild className="bg-gradient-to-r from-blue-600 to-indigo-600">
+                  <Link to={createPageUrl("Enrollments")}>Set Up My Enrollments</Link>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 p-6">

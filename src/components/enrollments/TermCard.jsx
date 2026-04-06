@@ -176,6 +176,12 @@ export default function TermCard({
                         <span>{subject.code}</span>
                         <span>•</span>
                         <span>{subject.credits} credits</span>
+                        {(subject.class_name || subject.section_name) && (
+                          <>
+                            <span>â€¢</span>
+                            <span>{subject.class_name || "Class not set"} / {subject.section_name || "General"}</span>
+                          </>
+                        )}
                         {subject.teacher && (
                           <>
                             <span>•</span>

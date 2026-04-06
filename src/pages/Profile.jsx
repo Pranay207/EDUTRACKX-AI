@@ -80,6 +80,7 @@ function getInitialFormData(userData = {}, role = "student") {
     ...base,
     student_id: userData.student_id || "",
     class_name: userData.class_name || "",
+    section_name: userData.section_name || "",
     roll_number: userData.roll_number || "",
     parent_email: userData.parent_email || "",
     major: userData.major || "",
@@ -617,6 +618,18 @@ export default function Profile() {
                   />
                 </div>
                 <div className="space-y-2">
+                  <Label htmlFor="section_name">Section</Label>
+                  <Input
+                    id="section_name"
+                    value={formData.section_name || ""}
+                    onChange={(event) => setFormData({ ...formData, section_name: event.target.value })}
+                    placeholder="e.g., A"
+                    disabled={!editing}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-6 md:grid-cols-2">
+                <div className="space-y-2">
                   <Label htmlFor="parent_email">Parent Email</Label>
                   <Input
                     id="parent_email"
@@ -627,8 +640,6 @@ export default function Profile() {
                     disabled={!editing}
                   />
                 </div>
-              </div>
-              <div className="grid gap-6 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="year">Academic Year</Label>
                   <Input

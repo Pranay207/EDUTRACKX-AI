@@ -105,6 +105,10 @@ function lower(value) {
   return String(value || "").trim().toLowerCase();
 }
 
+export function normalizeStudentIdentity(value) {
+  return lower(value);
+}
+
 function emailLocalPart(value) {
   const normalized = lower(value);
   if (!normalized.includes("@")) {
@@ -114,6 +118,10 @@ function emailLocalPart(value) {
 }
 
 export function filterTeacherSubjects(subjects = [], user) {
+  if (normalizeRole(user?.role) === "admin") {
+    return subjects;
+  }
+
   const email = lower(user?.email);
   const fullName = lower(user?.full_name);
   const emailAlias = emailLocalPart(user?.email);
@@ -160,6 +168,7 @@ function getStudentIdentity(record = {}, fallbackIndex = 0) {
     email,
     name: displayName,
     className: record.class_name || record.className || record.year || "",
+    sectionName: record.section_name || record.sectionName || "",
     rollNumber: record.roll_number || record.rollNumber || record.student_id || record.studentId || "",
   };
 }
@@ -250,6 +259,7 @@ export function buildTeacherStudentRows({
         studentName: student.name,
         studentEmail: student.email,
         className: student.className,
+        sectionName: student.sectionName,
         rollNumber: student.rollNumber,
         averageMarks,
         attendancePercentage,
@@ -286,6 +296,7 @@ export function buildTeacherStudentDirectory({
       studentName: row.studentName,
       studentEmail: row.studentEmail,
       className: row.className,
+      sectionName: row.sectionName,
       rollNumber: row.rollNumber,
       subjects: [],
       totalAttendanceRecords: 0,
@@ -332,6 +343,15 @@ export function getStudentScopedAttendance(attendance = [], subjectId, studentEm
   return filterEmailScopedRecords(attendance, subjectId, studentEmail);
 }
 
+export function attendanceBelongsToStudent(record = {}, student = {}) {
+  const recordEmail = normalizeStudentIdentity(record.student_email || record.studentEmail || record.created_by);
+  const recordKey = normalizeId(record.student_id || record.studentId || record.created_by_id);
+  const studentEmail = normalizeStudentIdentity(student.studentEmail || student.email);
+  const studentKey = normalizeId(student.studentKey || student.key || student.student_id || student.studentId);
+
+  return Boolean((recordEmail && studentEmail && recordEmail === studentEmail) || (recordKey && studentKey && recordKey === studentKey));
+}
+
 export function getTodayAttendanceSummary(attendance = [], teacherSubjectIds = []) {
   const today = new Date().toISOString().split("T")[0];
   const subjectIdSet = new Set(teacherSubjectIds.map(normalizeId));
@@ -349,6 +369,61 @@ export function getTodayAttendanceSummary(attendance = [], teacherSubjectIds = [
     excused: todayRecords.filter((record) => record.status === "excused").length,
     records: todayRecords,
   };
+}
+
+export function buildClassSectionOverview({ subjects = [], enrollments = [] }) {
+  const buckets = new Map();
+
+  const ensureBucket = (className, sectionName) => {
+    const normalizedClass = String(className || "Unassigned").trim() || "Unassigned";
+    const normalizedSection = String(sectionName || "General").trim() || "General";
+    const key = `${normalizedClass}__${normalizedSection}`;
+
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        key,
+        className: normalizedClass,
+        sectionName: normalizedSection,
+        subjectIds: new Set(),
+        studentKeys: new Set(),
+      });
+    }
+
+    return buckets.get(key);
+  };
+
+  subjects.forEach((subject) => {
+    const bucket = ensureBucket(subject.class_name, subject.section_name);
+    bucket.subjectIds.add(normalizeId(subject.id));
+  });
+
+  enrollments
+    .filter((enrollment) => enrollment.status !== "dropped")
+    .forEach((enrollment) => {
+      const bucket = ensureBucket(enrollment.class_name, enrollment.section_name);
+      bucket.subjectIds.add(normalizeId(enrollment.subject_id));
+      bucket.studentKeys.add(
+        String(
+          enrollment.student_email ||
+            enrollment.studentEmail ||
+            enrollment.student_id ||
+            enrollment.studentId ||
+            enrollment.id
+        )
+      );
+    });
+
+  return [...buckets.values()]
+    .map((bucket) => ({
+      key: bucket.key,
+      className: bucket.className,
+      sectionName: bucket.sectionName,
+      subjects: bucket.subjectIds.size,
+      students: bucket.studentKeys.size,
+    }))
+    .sort((left, right) =>
+      `${left.className}-${left.sectionName}`.localeCompare(`${right.className}-${right.sectionName}`)
+    );
 }
 
 export function buildClassAverageBySubject(teacherSubjects = [], marks = []) {

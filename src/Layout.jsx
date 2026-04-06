@@ -59,6 +59,15 @@ const parentNavItems = [
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
 
+const adminNavItems = [
+  { title: "Admin Dashboard", url: createPageUrl("Dashboard"), icon: LayoutDashboard },
+  { title: "Teacher Overview", url: createPageUrl("TeacherDashboard"), icon: Users },
+  { title: "Attendance Edit", url: createPageUrl("TeacherAttendance"), icon: Calendar },
+  { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
+  { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
+  { title: "Profile", url: createPageUrl("Profile"), icon: User },
+];
+
 export default function Layout({ children, currentPageName }) {
   const location = useLocation();
   const { user, logout } = useAuth();
@@ -67,7 +76,13 @@ export default function Layout({ children, currentPageName }) {
   const role = user?.role || "student";
   const roleLabel = role === "student" ? "user" : role;
   const navItems =
-    role === "teacher" ? teacherNavItems : role === "parent" ? parentNavItems : studentNavItems;
+    role === "teacher"
+      ? teacherNavItems
+      : role === "parent"
+        ? parentNavItems
+        : role === "admin"
+          ? adminNavItems
+          : studentNavItems;
 
   if (
     currentPageName === "Home" ||

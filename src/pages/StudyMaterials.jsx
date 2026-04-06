@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { entities, auth, appLogs } from "@/api";
+import React, { useEffect, useState } from "react";
+import { entities } from "@/api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -14,14 +14,17 @@ import StudyGuideView from "../components/materials/StudyGuideView";
 import FlashcardsView from "../components/materials/FlashcardsView";
 import QuizView from "../components/materials/QuizView";
 import { format } from "date-fns";
+import { useAuth } from "@/lib/AuthContext";
 
-const HIDDEN_MATERIALS_KEY = "edutrackx_hidden_study_materials";
+function getHiddenMaterialsKey(email) {
+  return `edutrackx_hidden_study_materials_${email || "student"}`;
+}
 
-function readHiddenMaterialIds() {
+function readHiddenMaterialIds(email) {
   if (typeof window === "undefined") return [];
 
   try {
-    const stored = window.localStorage.getItem(HIDDEN_MATERIALS_KEY);
+    const stored = window.localStorage.getItem(getHiddenMaterialsKey(email));
     const parsed = stored ? JSON.parse(stored) : [];
     return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
   } catch {
@@ -29,10 +32,10 @@ function readHiddenMaterialIds() {
   }
 }
 
-function writeHiddenMaterialIds(ids) {
+function writeHiddenMaterialIds(email, ids) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(
-    HIDDEN_MATERIALS_KEY,
+    getHiddenMaterialsKey(email),
     JSON.stringify(ids.filter(Boolean))
   );
 }
@@ -50,12 +53,18 @@ function getMaterialKey(material) {
 }
 
 export default function StudyMaterials() {
+  const { user } = useAuth();
+  const storageEmail = user?.email || "student";
   const [showGenerator, setShowGenerator] = useState(false);
   const [viewingMaterial, setViewingMaterial] = useState(null);
   const [filterType, setFilterType] = useState("all");
-  const [hiddenMaterialIds, setHiddenMaterialIds] = useState(() => readHiddenMaterialIds());
+  const [hiddenMaterialIds, setHiddenMaterialIds] = useState(() => readHiddenMaterialIds(storageEmail));
 
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    setHiddenMaterialIds(readHiddenMaterialIds(storageEmail));
+  }, [storageEmail]);
 
   const { data: subjects = [] } = useQuery({
     queryKey: ['subjects'],
@@ -109,7 +118,7 @@ export default function StudyMaterials() {
     if (window.confirm("Delete this study material?")) {
       const nextHiddenIds = [...new Set([...hiddenMaterialIds, id].filter(Boolean))];
       setHiddenMaterialIds(nextHiddenIds);
-      writeHiddenMaterialIds(nextHiddenIds);
+      writeHiddenMaterialIds(storageEmail, nextHiddenIds);
       deleteMutation.mutate(id);
     }
   };

@@ -5,14 +5,24 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ChevronLeft, ChevronRight, CheckCircle2, XCircle, Clock, MinusCircle, CalendarDays } from "lucide-react";
+import { ChevronLeft, ChevronRight, CheckCircle2, XCircle, Clock, MinusCircle, CalendarDays, AlertTriangle } from "lucide-react";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, isSameDay, isToday, isFuture } from "date-fns";
 
-const STATUS_CONFIG = {
+const RECORD_STATUS_CONFIG = {
   present:  { label: "Present",  color: "bg-green-500",  light: "bg-green-100 text-green-700 border-green-300",  icon: CheckCircle2 },
   absent:   { label: "Absent",   color: "bg-red-500",    light: "bg-red-100 text-red-700 border-red-300",         icon: XCircle },
   late:     { label: "Late",     color: "bg-yellow-500", light: "bg-yellow-100 text-yellow-700 border-yellow-300", icon: Clock },
   excused:  { label: "Excused",  color: "bg-blue-500",   light: "bg-blue-100 text-blue-700 border-blue-300",      icon: MinusCircle },
+};
+
+const DAY_STATUS_CONFIG = {
+  ...RECORD_STATUS_CONFIG,
+  full_absent: {
+    label: "Full-day Absent",
+    color: "bg-yellow-500",
+    light: "bg-yellow-100 text-yellow-700 border-yellow-300",
+    icon: AlertTriangle,
+  },
 };
 
 export default function AttendanceCalendar({ attendance, subjects, readOnly = false }) {
@@ -59,7 +69,7 @@ export default function AttendanceCalendar({ attendance, subjects, readOnly = fa
     if (records.length === 0) return null;
     // If multiple subjects, show mixed or dominant status
     if (records.every(r => r.status === "present")) return "present";
-    if (records.every(r => r.status === "absent")) return "absent";
+    if (records.every(r => r.status === "absent")) return "full_absent";
     if (records.some(r => r.status === "absent")) return "absent";
     if (records.some(r => r.status === "late")) return "late";
     if (records.some(r => r.status === "excused")) return "excused";
@@ -145,7 +155,7 @@ export default function AttendanceCalendar({ attendance, subjects, readOnly = fa
 
         {/* Monthly Stats */}
         <div className="grid grid-cols-4 gap-2">
-          {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+          {Object.entries(RECORD_STATUS_CONFIG).map(([key, cfg]) => (
             <div key={key} className={`p-2 rounded-lg border text-center ${cfg.light}`}>
               <div className="text-xl font-bold">{monthStats[key]}</div>
               <div className="text-xs">{cfg.label}</div>
@@ -173,7 +183,7 @@ export default function AttendanceCalendar({ attendance, subjects, readOnly = fa
             const future = isFuture(day);
             const todayFlag = isToday(day);
             const selected = selectedDay && isSameDay(selectedDay, day);
-            const cfg = status ? STATUS_CONFIG[status] : null;
+            const cfg = status ? DAY_STATUS_CONFIG[status] : null;
 
             return (
               <button
@@ -199,7 +209,7 @@ export default function AttendanceCalendar({ attendance, subjects, readOnly = fa
 
         {/* Legend */}
         <div className="flex flex-wrap gap-3 pt-2">
-          {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+          {Object.entries(DAY_STATUS_CONFIG).map(([key, cfg]) => (
             <div key={key} className="flex items-center gap-1.5">
               <div className={`w-3 h-3 rounded-full ${cfg.color}`} />
               <span className="text-xs text-slate-600">{cfg.label}</span>
@@ -227,7 +237,7 @@ export default function AttendanceCalendar({ attendance, subjects, readOnly = fa
               <div className="space-y-2">
                 {getRecordsForDay(selectedDay).map(record => {
                   const subject = subjects.find(s => s.id === record.subject_id);
-                  const cfg = STATUS_CONFIG[record.status];
+                  const cfg = RECORD_STATUS_CONFIG[record.status];
                   return (
                     <div key={record.id} className="flex items-center justify-between p-2 bg-white rounded-lg border">
                       <div className="flex items-center gap-2">
@@ -268,7 +278,7 @@ export default function AttendanceCalendar({ attendance, subjects, readOnly = fa
               <div>
                 <label className="text-xs font-medium text-slate-700 mb-1 block">Status</label>
                 <div className="flex gap-1 flex-wrap">
-                  {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+                  {Object.entries(RECORD_STATUS_CONFIG).map(([key, cfg]) => (
                     <button
                       key={key}
                       onClick={() => setMarkingStatus(key)}

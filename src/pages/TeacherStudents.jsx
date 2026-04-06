@@ -82,6 +82,7 @@ export default function TeacherStudents() {
               <tr className="border-b border-slate-200 text-left text-sm text-slate-500">
                 <th className="px-4 py-3 font-medium">Student</th>
                 <th className="px-4 py-3 font-medium">Class</th>
+                <th className="px-4 py-3 font-medium">Section</th>
                 <th className="px-4 py-3 font-medium">Roll Number</th>
                 <th className="px-4 py-3 font-medium">Attendance</th>
                 <th className="px-4 py-3 font-medium">Avg Marks</th>
@@ -97,6 +98,7 @@ export default function TeacherStudents() {
                     <p className="text-xs text-slate-500">{student.studentEmail || "No email"}</p>
                   </td>
                   <td className="px-4 py-3 text-slate-700">{student.className || "Not set"}</td>
+                  <td className="px-4 py-3 text-slate-700">{student.sectionName || "General"}</td>
                   <td className="px-4 py-3 text-slate-700">{student.rollNumber || "Not set"}</td>
                   <td className="px-4 py-3 text-slate-700">{student.overallAttendance?.toFixed(1) ?? "N/A"}%</td>
                   <td className="px-4 py-3 text-slate-700">{student.overallAverage?.toFixed(1) ?? "N/A"}%</td>
@@ -138,6 +140,10 @@ export default function TeacherStudents() {
                 <div>
                   <p className="text-sm text-slate-500">Class</p>
                   <p className="font-semibold text-slate-900">{selectedStudent.className || "Not set"}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-slate-500">Section</p>
+                  <p className="font-semibold text-slate-900">{selectedStudent.sectionName || "General"}</p>
                 </div>
                 <div>
                   <p className="text-sm text-slate-500">Roll Number</p>

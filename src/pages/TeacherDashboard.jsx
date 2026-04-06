@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   AlertTriangle,
   BookOpen,
+  PencilLine,
   CalendarCheck,
   Lightbulb,
   MessageSquareShare,
@@ -221,6 +223,23 @@ export default function TeacherDashboard() {
           Intervention-ready overview with remedial groups, topic mastery, parent outreach, and class insight signals.
         </p>
       </div>
+
+      <Card className="border-blue-200 bg-gradient-to-r from-blue-50 to-indigo-50">
+        <CardContent className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="font-semibold text-slate-900">Need to correct attendance for a class?</p>
+            <p className="text-sm text-slate-600">
+              Open the attendance editor to update a subject roster for any selected day.
+            </p>
+          </div>
+          <Button asChild>
+            <Link to="/TeacherAttendance">
+              <PencilLine className="mr-2 h-4 w-4" />
+              Edit Attendance
+            </Link>
+          </Button>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatsCard

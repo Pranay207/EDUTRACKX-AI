@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
   Award,
   BookOpen,
@@ -11,6 +12,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { entities } from "@/api";
+import { useAuth } from "@/lib/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -59,8 +61,12 @@ function convertToGPA(percentage) {
 }
 
 export default function Gradebook() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [selectedTerm, setSelectedTerm] = useState("all");
   const [showPredictor, setShowPredictor] = useState(false);
+  const normalizedRole = String(user?.role || "student").toLowerCase();
+  const isStudentView = normalizedRole === "student";
 
   const { data: terms = [] } = useQuery({
     queryKey: ["terms"],
@@ -289,10 +295,19 @@ export default function Gradebook() {
       {displayedTerms.length === 0 ? (
         <Card className="p-12 text-center">
           <GraduationCap className="mx-auto mb-4 h-16 w-16 text-slate-400" />
-          <h3 className="mb-2 text-xl font-semibold text-slate-900">No enrolled courses yet</h3>
+          <h3 className="mb-2 text-xl font-semibold text-slate-900">
+            {isStudentView ? "No enrolled courses yet" : "No enrolled courses yet"}
+          </h3>
           <p className="text-slate-600">
-            Create a term and enroll in subjects first. The gradebook will group them here automatically.
+            {isStudentView
+              ? "Your gradebook will appear here after you enroll in a course and your teachers start adding marks."
+              : "Create a term and enroll in subjects first. The gradebook will group them here automatically."}
           </p>
+          {isStudentView ? (
+            <Button onClick={() => navigate("/Enrollments")} className="mt-4 bg-gradient-to-r from-blue-600 to-indigo-600">
+              View Enrollments
+            </Button>
+          ) : null}
         </Card>
       ) : (
         <div className="space-y-6">

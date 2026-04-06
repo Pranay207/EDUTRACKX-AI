@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -14,11 +15,14 @@ import SubjectMarksChart from "../components/subjects/SubjectMarksChart";
 
 export default function Subjects() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [showSubjectForm, setShowSubjectForm] = useState(false);
   const [showMarkForm, setShowMarkForm] = useState(false);
   const [showOCRUpload, setShowOCRUpload] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState(null);
   const queryClient = useQueryClient();
+  const normalizedRole = String(user?.role || "student").toLowerCase();
+  const isStudentView = normalizedRole === "student";
 
   const { data: subjects = [] } = useQuery({
     queryKey: ["subjects"],
@@ -220,12 +224,25 @@ export default function Subjects() {
         <Card className="p-12">
           <div className="text-center">
             <FileText className="mx-auto mb-4 h-16 w-16 text-slate-400" />
-            <h3 className="mb-2 text-xl font-semibold text-slate-900">No Subjects Yet</h3>
-            <p className="mb-4 text-slate-600">Start by adding your first subject</p>
-            <Button onClick={() => setShowSubjectForm(true)} className="bg-gradient-to-r from-blue-600 to-indigo-600">
-              <Plus className="mr-2 h-4 w-4" />
-              Add Your First Subject
-            </Button>
+            <h3 className="mb-2 text-xl font-semibold text-slate-900">
+              {isStudentView ? "No subjects yet" : "No Subjects Yet"}
+            </h3>
+            <p className="mb-4 text-slate-600">
+              {isStudentView
+                ? "Your subjects will show up here after you enroll in a course. You can also add a personal subject if you want to track marks yourself."
+                : "Start by adding your first subject"}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {isStudentView ? (
+                <Button onClick={() => navigate("/Enrollments")} variant="outline">
+                  View Enrollments
+                </Button>
+              ) : null}
+              <Button onClick={() => setShowSubjectForm(true)} className="bg-gradient-to-r from-blue-600 to-indigo-600">
+                <Plus className="mr-2 h-4 w-4" />
+                {isStudentView ? "Add Personal Subject" : "Add Your First Subject"}
+              </Button>
+            </div>
           </div>
         </Card>
       ) : null}

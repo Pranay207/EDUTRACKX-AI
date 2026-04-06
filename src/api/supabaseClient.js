@@ -13,6 +13,22 @@ const defaultProfile = {
 };
 
 const isBrowser = typeof window !== "undefined";
+const GLOBAL_TABLES = new Set(["Achievement", "Term"]);
+const STUDENT_EMAIL_FIELDS = ["student_email", "studentEmail", "created_by", "email"];
+const STUDENT_ID_FIELDS = ["student_id", "studentId", "created_by_id", "user_id", "userId"];
+const STUDENT_OWNED_TABLES = new Set([
+  "Enrollment",
+  "Mark",
+  "AttendanceRecord",
+  "StudySession",
+  "AIIntervention",
+  "PointsTransaction",
+  "UserAchievement",
+  "AssignmentSubmission",
+  "StudyMaterial",
+  "GradingResult",
+  "ParentCommunicationLog",
+]);
 
 function safeParse(value, fallback) {
   try {
@@ -32,8 +48,18 @@ function writeLocal(key, value) {
   window.localStorage.setItem(key, JSON.stringify(value));
 }
 
+function sanitizeStorageSegment(value, fallback = "guest-user") {
+  const normalized = String(value || fallback).trim().toLowerCase();
+  return normalized.replace(/[^a-z0-9_-]/g, "_");
+}
+
+function getStorageOwnerKey() {
+  const profile = getStoredProfile();
+  return sanitizeStorageSegment(profile?.id || profile?.email || profile?.role, "guest-user");
+}
+
 function tableKey(table) {
-  return `${LOCAL_ENTITY_PREFIX}${table}`;
+  return `${LOCAL_ENTITY_PREFIX}${getStorageOwnerKey()}_${table}`;
 }
 
 function readRows(table) {
@@ -113,6 +139,244 @@ function getStoredProfile() {
   return { ...defaultProfile, ...readLocal(LOCAL_PROFILE_KEY, {}) };
 }
 
+function getAccessProfile() {
+  const profile = getStoredProfile();
+  return {
+    ...profile,
+    role: String(profile?.role || "student").toLowerCase(),
+    email: String(profile?.email || "").toLowerCase(),
+    id: String(profile?.id || ""),
+  };
+}
+
+function lower(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function emailLocalPart(value) {
+  const normalized = lower(value);
+  if (!normalized.includes("@")) {
+    return normalized;
+  }
+  return normalized.split("@")[0];
+}
+
+function getStudentIdentifierSet(profile) {
+  return new Set(
+    [
+      profile?.email,
+      profile?.id,
+      profile?.student_email,
+      profile?.student_id,
+      profile?.roll_number,
+    ]
+      .map((value) => lower(value))
+      .filter(Boolean)
+  );
+}
+
+function rowMatchesStudent(row, profile) {
+  const identifiers = getStudentIdentifierSet(profile);
+
+  for (const field of STUDENT_EMAIL_FIELDS) {
+    if (identifiers.has(lower(row?.[field]))) {
+      return true;
+    }
+  }
+
+  for (const field of STUDENT_ID_FIELDS) {
+    if (identifiers.has(lower(row?.[field]))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function getStudentEnrollmentSubjectIdsFromRows(rows, profile) {
+  return new Set(
+    rows
+      .filter((row) => rowMatchesStudent(row, profile) && row?.status !== "dropped")
+      .map((row) => row?.subject_id || row?.subjectId)
+      .filter(Boolean)
+  );
+}
+
+function shouldScopeTableForStudent(table) {
+  return !GLOBAL_TABLES.has(table);
+}
+
+function applyStudentScope(table, rows, profile, relatedRows = {}) {
+  if (!Array.isArray(rows)) return [];
+  if (!shouldScopeTableForStudent(table)) return rows;
+
+  if (STUDENT_OWNED_TABLES.has(table)) {
+    return rows.filter((row) => rowMatchesStudent(row, profile));
+  }
+
+  if (table === "Subject") {
+    const enrolledSubjectIds = getStudentEnrollmentSubjectIdsFromRows(relatedRows.Enrollment || [], profile);
+    return rows.filter((row) => enrolledSubjectIds.has(row?.id));
+  }
+
+  if (table === "Assignment") {
+    const enrolledSubjectIds = getStudentEnrollmentSubjectIdsFromRows(relatedRows.Enrollment || [], profile);
+    return rows.filter((row) => enrolledSubjectIds.has(row?.subject_id || row?.subjectId));
+  }
+
+  return rows.filter((row) => rowMatchesStudent(row, profile));
+}
+
+function addStudentOwnership(payload, profile) {
+  if (!payload || typeof payload !== "object") {
+    return payload;
+  }
+
+  const nextPayload = { ...payload };
+  if (!nextPayload.student_email && profile?.email) {
+    nextPayload.student_email = profile.email;
+  }
+  if (!nextPayload.created_by && profile?.email) {
+    nextPayload.created_by = profile.email;
+  }
+  if (!nextPayload.student_id && profile?.id) {
+    nextPayload.student_id = profile.id;
+  }
+  if (!nextPayload.created_by_id && profile?.id) {
+    nextPayload.created_by_id = profile.id;
+  }
+
+  return nextPayload;
+}
+
+async function readAllRowsForTable(table) {
+  const { data, error } = await supabase.from(table).select("*");
+  if (error) throw error;
+  return data ?? [];
+}
+
+async function readSingleRowForTable(table, id) {
+  const rows = await runWithFallback(
+    () => readAllRowsForTable(table),
+    () => readRows(table)
+  );
+  return rows.find((row) => String(row?.id || "") === String(id)) || null;
+}
+
+function teacherOwnsSubject(subject, profile) {
+  if (!subject) return false;
+  if (profile?.role === "admin") return true;
+
+  const teacherEmail = lower(subject.teacher_email);
+  const teacherAlias = emailLocalPart(subject.teacher_email);
+  const createdBy = lower(subject.created_by);
+  const teacherName = lower(subject.teacher);
+  const profileEmail = lower(profile?.email);
+  const profileAlias = emailLocalPart(profile?.email);
+  const profileName = lower(profile?.full_name);
+
+  return Boolean(
+    (teacherEmail && teacherEmail === profileEmail) ||
+      (teacherAlias && profileAlias && teacherAlias === profileAlias) ||
+      (createdBy && createdBy === profileEmail) ||
+      (teacherName && profileName && teacherName === profileName)
+  );
+}
+
+function studentMatchesEnrollment(enrollment, payload = {}) {
+  const enrollmentEmail = lower(enrollment?.student_email || enrollment?.studentEmail || enrollment?.created_by);
+  const enrollmentId = lower(enrollment?.student_id || enrollment?.studentId || enrollment?.created_by_id);
+  const payloadEmail = lower(payload?.student_email || payload?.studentEmail || payload?.created_by);
+  const payloadId = lower(payload?.student_id || payload?.studentId || payload?.created_by_id);
+
+  return Boolean((payloadEmail && enrollmentEmail && payloadEmail === enrollmentEmail) || (payloadId && enrollmentId && payloadId === enrollmentId));
+}
+
+async function assertTeacherCanWriteAttendance(payload, profile) {
+  const subjectId = String(payload?.subject_id || payload?.subjectId || "");
+  if (!subjectId) {
+    throw new Error("Attendance must include a subject.");
+  }
+
+  const [subjectRows, enrollmentRows] = await Promise.all([
+    runWithFallback(() => readAllRowsForTable("Subject"), () => readRows("Subject")),
+    runWithFallback(() => readAllRowsForTable("Enrollment"), () => readRows("Enrollment")),
+  ]);
+
+  const subject = subjectRows.find((row) => String(row?.id || "") === subjectId);
+  if (!teacherOwnsSubject(subject, profile)) {
+    throw new Error("You can only mark attendance for your own classes.");
+  }
+
+  const hasStudentIdentity = Boolean(payload?.student_email || payload?.studentEmail || payload?.student_id || payload?.studentId);
+  if (!hasStudentIdentity) {
+    throw new Error("Attendance must be linked to an enrolled student.");
+  }
+
+  const isEnrolled = enrollmentRows.some(
+    (row) =>
+      String(row?.status || "").toLowerCase() !== "dropped" &&
+      String(row?.subject_id || row?.subjectId || "") === subjectId &&
+      studentMatchesEnrollment(row, payload)
+  );
+
+  if (!isEnrolled) {
+    throw new Error("Attendance can only be saved for enrolled students in this class.");
+  }
+}
+
+async function scopeRowsForCurrentUser(table, rows) {
+  const profile = getAccessProfile();
+  if (profile.role !== "student") {
+    return rows;
+  }
+
+  if (GLOBAL_TABLES.has(table) || STUDENT_OWNED_TABLES.has(table)) {
+    return applyStudentScope(table, rows, profile);
+  }
+
+  if (table === "Subject" || table === "Assignment") {
+    const enrollmentRows = await runWithFallback(
+      () => readAllRowsForTable("Enrollment"),
+      () => readRows("Enrollment")
+    );
+
+    return applyStudentScope(table, rows, profile, { Enrollment: enrollmentRows });
+  }
+
+  return applyStudentScope(table, rows, profile);
+}
+
+async function assertStudentCanAccessRecord(table, id) {
+  const profile = getAccessProfile();
+  if (profile.role !== "student") {
+    return;
+  }
+
+  const allRows = await runWithFallback(
+    () => readAllRowsForTable(table),
+    () => readRows(table)
+  );
+  const scopedRows = await scopeRowsForCurrentUser(table, allRows);
+  const hasAccess = scopedRows.some((row) => String(row?.id || "") === String(id));
+
+  if (!hasAccess) {
+    throw new Error("You do not have permission to access this record.");
+  }
+}
+
+async function assertRoleCanMutateRecord(table, payload, existingRecord = null) {
+  const profile = getAccessProfile();
+
+  if (profile.role === "student" && existingRecord?.id) {
+    await assertStudentCanAccessRecord(table, existingRecord.id);
+  }
+
+  if (profile.role === "teacher" && table === "AttendanceRecord") {
+    await assertTeacherCanWriteAttendance({ ...(existingRecord || {}), ...(payload || {}) }, profile);
+  }
+}
+
 function persistProfile(profile) {
   const nextProfile = { ...getStoredProfile(), ...profile };
   writeLocal(LOCAL_PROFILE_KEY, nextProfile);
@@ -160,6 +424,75 @@ function normalizeSupabaseUser(user) {
   };
 }
 
+function isEmailLike(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
+}
+
+async function findStudentEmailInTable(table, identifier) {
+  const normalizedIdentifier = lower(identifier);
+  const { data, error } = await supabase.from(table).select("*");
+  if (error) throw error;
+
+  const rows = data ?? [];
+  const match = rows.find((row) => {
+    const rollNumber = lower(row?.roll_number || row?.rollNumber);
+    const studentId = lower(row?.student_id || row?.studentId);
+    const studentEmail = lower(row?.student_email || row?.studentEmail || row?.email || row?.created_by);
+
+    return rollNumber === normalizedIdentifier || studentId === normalizedIdentifier || studentEmail === normalizedIdentifier;
+  });
+
+  return match?.student_email || match?.studentEmail || match?.email || match?.created_by || "";
+}
+
+async function resolveStudentLoginEmail(identifier) {
+  const normalizedIdentifier = String(identifier || "").trim();
+  if (!normalizedIdentifier) {
+    throw new Error("Enter your student email or roll number.");
+  }
+
+  if (isEmailLike(normalizedIdentifier)) {
+    return normalizedIdentifier;
+  }
+
+  const lookupTables = ["Enrollment", "AttendanceRecord", "Mark"];
+
+  for (const table of lookupTables) {
+    try {
+      const email = await findStudentEmailInTable(table, normalizedIdentifier);
+      if (email) {
+        return email;
+      }
+    } catch (error) {
+      if (!shouldFallback(error)) {
+        throw error;
+      }
+    }
+  }
+
+  const localTables = ["Enrollment", "AttendanceRecord", "Mark"];
+  for (const table of localTables) {
+    const match = readRows(table).find((row) => {
+      const rollNumber = lower(row?.roll_number || row?.rollNumber);
+      const studentId = lower(row?.student_id || row?.studentId);
+      const studentEmail = lower(row?.student_email || row?.studentEmail || row?.email || row?.created_by);
+
+      return (
+        rollNumber === lower(normalizedIdentifier) ||
+        studentId === lower(normalizedIdentifier) ||
+        studentEmail === lower(normalizedIdentifier)
+      );
+    });
+
+    const email = match?.student_email || match?.studentEmail || match?.email || match?.created_by || "";
+    if (email) {
+      return email;
+    }
+  }
+
+  throw new Error("No student account was found for that roll number or email.");
+}
+
 function createEntityClient(table) {
   return {
     async list(sort) {
@@ -169,9 +502,9 @@ function createEntityClient(table) {
           query = applySortToQuery(query, sort);
           const { data, error } = await query;
           if (error) throw error;
-          return data ?? [];
+          return scopeRowsForCurrentUser(table, data ?? []);
         },
-        () => sortRows(readRows(table), sort)
+        async () => sortRows(await scopeRowsForCurrentUser(table, readRows(table)), sort)
       );
     },
 
@@ -189,15 +522,23 @@ function createEntityClient(table) {
           query = applySortToQuery(query, sort);
           const { data, error } = await query;
           if (error) throw error;
-          return data ?? [];
+          return scopeRowsForCurrentUser(table, data ?? []);
         },
-        () => sortRows(readRows(table).filter((row) => matchesFilters(row, filters)), sort)
+        async () =>
+          sortRows(
+            (await scopeRowsForCurrentUser(table, readRows(table))).filter((row) =>
+              matchesFilters(row, filters)
+            ),
+            sort
+          )
       );
     },
 
     async create(payload) {
+      const profile = getAccessProfile();
+      await assertRoleCanMutateRecord(table, payload);
       const recordPayload = {
-        ...payload,
+        ...(profile.role === "student" ? addStudentOwnership(payload, profile) : payload),
         id: payload?.id ?? makeId(),
         created_date: payload?.created_date ?? new Date().toISOString(),
       };
@@ -218,8 +559,10 @@ function createEntityClient(table) {
     },
 
     async bulkCreate(payloads = []) {
+      const profile = getAccessProfile();
+      await Promise.all(payloads.map((payload) => assertRoleCanMutateRecord(table, payload)));
       const recordsPayload = payloads.map((payload) => ({
-        ...payload,
+        ...(profile.role === "student" ? addStudentOwnership(payload, profile) : payload),
         id: payload?.id ?? makeId(),
         created_date: payload?.created_date ?? new Date().toISOString(),
       }));
@@ -243,6 +586,12 @@ function createEntityClient(table) {
     },
 
     async update(id, payload) {
+      const existingRecord = await readSingleRowForTable(table, id);
+      if (!existingRecord) {
+        throw new Error("Record not found.");
+      }
+      await assertRoleCanMutateRecord(table, payload, existingRecord);
+
       return runWithFallback(
         async () => {
           const { data, error } = await supabase
@@ -266,6 +615,12 @@ function createEntityClient(table) {
     },
 
     async delete(id) {
+      const existingRecord = await readSingleRowForTable(table, id);
+      if (!existingRecord) {
+        throw new Error("Record not found.");
+      }
+      await assertRoleCanMutateRecord(table, {}, existingRecord);
+
       return runWithFallback(
         async () => {
           const { data, error } = await supabase
@@ -316,9 +671,15 @@ export const supabaseApi = {
       return normalized;
     },
 
-    async signIn({ email, password }) {
+    async signIn({ email, identifier, password, role }) {
+      const rawIdentifier = identifier ?? email ?? "";
+      const resolvedEmail =
+        String(role || "").toLowerCase() === "student"
+          ? await resolveStudentLoginEmail(rawIdentifier)
+          : String(rawIdentifier || "").trim();
+
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: resolvedEmail,
         password,
       });
 

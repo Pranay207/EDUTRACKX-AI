@@ -49,7 +49,15 @@ export default function EnrollmentForm({ terms, subjects, enrollments, preSelect
       return;
     }
 
-    saveMutation.mutate(formData);
+    const selectedSubject = subjects.find(
+      (subject) => normalizeId(subject.id) === normalizeId(formData.subject_id)
+    );
+
+    saveMutation.mutate({
+      ...formData,
+      class_name: selectedSubject?.class_name || "",
+      section_name: selectedSubject?.section_name || "",
+    });
   };
 
   // Filter subjects that are available for enrollment in selected term
@@ -137,6 +145,10 @@ export default function EnrollmentForm({ terms, subjects, enrollments, preSelect
                 <strong>Term:</strong> {terms.find(t => normalizeId(t.id) === formData.term_id)?.name}
                 <br />
                 <strong>Credits:</strong> {subjects.find(s => normalizeId(s.id) === formData.subject_id)?.credits}
+                <br />
+                <strong>Class / Section:</strong> {subjects.find(s => normalizeId(s.id) === formData.subject_id)?.class_name || "Not set"}
+                {" / "}
+                {subjects.find(s => normalizeId(s.id) === formData.subject_id)?.section_name || "General"}
               </AlertDescription>
             </Alert>
           )}
