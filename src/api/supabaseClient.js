@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { authProviderConfig, supabase } from "@/lib/supabase";
 
 const LOCAL_ENTITY_PREFIX = "edutrackx_entity_";
 const LOCAL_PROFILE_KEY = "edutrackx_profile";
@@ -325,6 +325,44 @@ async function assertTeacherCanWriteAttendance(payload, profile) {
   }
 }
 
+function isSameAttendanceStudent(left = {}, right = {}) {
+  const leftEmail = lower(left?.student_email || left?.studentEmail || left?.created_by);
+  const rightEmail = lower(right?.student_email || right?.studentEmail || right?.created_by);
+  const leftId = lower(left?.student_id || left?.studentId || left?.created_by_id);
+  const rightId = lower(right?.student_id || right?.studentId || right?.created_by_id);
+
+  return Boolean((leftEmail && rightEmail && leftEmail === rightEmail) || (leftId && rightId && leftId === rightId));
+}
+
+async function assertAttendanceRecordIsUnique(payload, existingRecord = null) {
+  if (!payload || !String(payload?.subject_id || payload?.subjectId || "").trim() || !String(payload?.date || "").trim()) {
+    return;
+  }
+
+  const attendanceRows = await runWithFallback(
+    () => readAllRowsForTable("AttendanceRecord"),
+    () => readRows("AttendanceRecord")
+  );
+  const subjectId = String(payload?.subject_id || payload?.subjectId || "");
+  const date = String(payload?.date || "").slice(0, 10);
+
+  const duplicate = attendanceRows.find((row) => {
+    if (existingRecord?.id && String(row?.id || "") === String(existingRecord.id)) {
+      return false;
+    }
+
+    return (
+      String(row?.subject_id || row?.subjectId || "") === subjectId &&
+      String(row?.date || "").slice(0, 10) === date &&
+      isSameAttendanceStudent(row, payload)
+    );
+  });
+
+  if (duplicate) {
+    throw new Error("Attendance for this student has already been recorded for this class and date.");
+  }
+}
+
 async function scopeRowsForCurrentUser(table, rows) {
   const profile = getAccessProfile();
   if (profile.role !== "student") {
@@ -374,6 +412,10 @@ async function assertRoleCanMutateRecord(table, payload, existingRecord = null) 
 
   if (profile.role === "teacher" && table === "AttendanceRecord") {
     await assertTeacherCanWriteAttendance({ ...(existingRecord || {}), ...(payload || {}) }, profile);
+  }
+
+  if (table === "AttendanceRecord") {
+    await assertAttendanceRecordIsUnique({ ...(existingRecord || {}), ...(payload || {}) }, existingRecord);
   }
 }
 
@@ -717,6 +759,33 @@ export const supabaseApi = {
       };
     },
 
+    async signInWithGoogle({ role = "student", redirectTo } = {}) {
+      if (!authProviderConfig.googleEnabled) {
+        throw new Error(
+          "Google sign-in is disabled in this app until Supabase Google OAuth is configured and VITE_ENABLE_GOOGLE_AUTH=true is set."
+        );
+      }
+
+      const accountRole = role === "student" ? "user" : role;
+      const targetRedirect =
+        redirectTo ||
+        (isBrowser ? `${window.location.origin}${getDefaultRedirectRouteForRole(accountRole)}` : undefined);
+
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: targetRedirect,
+          queryParams: {
+            access_type: "offline",
+            prompt: "consent",
+          },
+        },
+      });
+
+      if (error) throw error;
+      return data;
+    },
+
     async updateMe(payload) {
       const {
         data: { user },
@@ -772,6 +841,32 @@ export const supabaseApi = {
     },
   },
 
+  storage: {
+    async uploadPublicFile(file, { bucket = "edutrackx-assets", folder = "uploads" } = {}) {
+      if (!file) {
+        throw new Error("Select a file to upload.");
+      }
+
+      const extension = String(file.name || "").includes(".") ? file.name.split(".").pop() : "bin";
+      const objectPath = `${folder}/${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`;
+      const { error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, file, {
+        upsert: false,
+      });
+
+      if (uploadError) throw uploadError;
+
+      const { data } = supabase.storage.from(bucket).getPublicUrl(objectPath);
+      return {
+        bucket,
+        path: objectPath,
+        publicUrl: data?.publicUrl || "",
+        fileName: file.name,
+        contentType: file.type || "",
+        size: file.size || 0,
+      };
+    },
+  },
+
   entities: new Proxy(
     {},
     {
@@ -790,3 +885,11 @@ export const supabaseApi = {
     },
   },
 };
+
+function getDefaultRedirectRouteForRole(role) {
+  const normalizedRole = String(role || "").toLowerCase();
+  if (normalizedRole === "teacher") return "/teacherdashboard";
+  if (normalizedRole === "parent") return "/parentdashboard";
+  if (normalizedRole === "admin") return "/dashboard";
+  return "/dashboard";
+}

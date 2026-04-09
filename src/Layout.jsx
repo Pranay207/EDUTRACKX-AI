@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
   BellRing,
@@ -14,6 +15,7 @@ import {
   Medal,
   Menu,
   School,
+  Settings2,
   Timer,
   Trophy,
   User,
@@ -21,10 +23,12 @@ import {
   X,
 } from "lucide-react";
 import { createPageUrl } from "@/utils";
+import { entities } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/AuthContext";
+import { getVisibleNotifications, readNotificationReads } from "@/lib/communication";
 
 const studentNavItems = [
   { title: "Dashboard", url: createPageUrl("Dashboard"), icon: LayoutDashboard },
@@ -39,6 +43,7 @@ const studentNavItems = [
   { title: "Study Planner", url: createPageUrl("StudyPlanner"), icon: Timer },
   { title: "Study Materials", url: createPageUrl("StudyMaterials"), icon: GraduationCap },
   { title: "AI Assistant", url: createPageUrl("AIAssistant"), icon: Brain },
+  { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
 
@@ -48,6 +53,8 @@ const teacherNavItems = [
   { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
   { title: "Attendance", url: createPageUrl("TeacherAttendance"), icon: Calendar },
   { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
+  { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
+  { title: "Integrations", url: createPageUrl("IntegrationCenter"), icon: Settings2 },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
 
@@ -56,6 +63,7 @@ const parentNavItems = [
   { title: "Grades", url: createPageUrl("ParentGrades"), icon: Trophy },
   { title: "Attendance", url: createPageUrl("ParentAttendance"), icon: Calendar },
   { title: "Alerts", url: createPageUrl("ParentAlerts"), icon: BellRing },
+  { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
 
@@ -65,6 +73,8 @@ const adminNavItems = [
   { title: "Attendance Edit", url: createPageUrl("TeacherAttendance"), icon: Calendar },
   { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
   { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
+  { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
+  { title: "Integrations", url: createPageUrl("IntegrationCenter"), icon: Settings2 },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
 
@@ -75,6 +85,26 @@ export default function Layout({ children, currentPageName }) {
 
   const role = user?.role || "student";
   const roleLabel = role === "student" ? "user" : role;
+  const { data: notifications = [] } = useQuery({
+    queryKey: ["system-notifications"],
+    queryFn: () => entities.SystemNotification.list("-created_date"),
+    initialData: [],
+    enabled: Boolean(user),
+  });
+  const { data: enrollments = [] } = useQuery({
+    queryKey: ["enrollments"],
+    queryFn: () => entities.Enrollment.list(),
+    initialData: [],
+    enabled: Boolean(user),
+  });
+  const { data: subjects = [] } = useQuery({
+    queryKey: ["subjects"],
+    queryFn: () => entities.Subject.list(),
+    initialData: [],
+    enabled: Boolean(user),
+  });
+  const visibleNotifications = getVisibleNotifications({ notifications, user, enrollments, subjects });
+  const unreadCount = visibleNotifications.filter((notification) => !readNotificationReads(user?.email).includes(notification.id)).length;
   const navItems =
     role === "teacher"
       ? teacherNavItems
@@ -163,6 +193,9 @@ export default function Layout({ children, currentPageName }) {
                 >
                   <item.icon className="h-5 w-5" />
                   <span className="font-medium">{item.title}</span>
+                  {item.title === "Notifications" && unreadCount > 0 ? (
+                    <Badge className={`ml-auto ${isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-700"}`}>{unreadCount}</Badge>
+                  ) : null}
                 </Link>
               );
             })}

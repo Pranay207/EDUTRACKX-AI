@@ -19,7 +19,7 @@ const ROLE_OPTIONS = [
 export default function Login({ forcedRole = "" }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { signIn, signUp } = useAuth();
+  const { signIn, signInWithGoogle, signUp, appPublicSettings } = useAuth();
   const [mode, setMode] = useState("signin");
   const [role, setRole] = useState(forcedRole || searchParams.get("role") || "student");
   const [form, setForm] = useState({
@@ -32,6 +32,7 @@ export default function Login({ forcedRole = "" }) {
   const [errorMessage, setErrorMessage] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
   const isRoleLocked = Boolean(forcedRole);
+  const googleOAuthEnabled = Boolean(appPublicSettings?.googleOAuthEnabled);
 
   const redirectTo = useMemo(() => searchParams.get("redirect") || "", [searchParams]);
   const selectedRole = ROLE_OPTIONS.find((option) => option.value === role) ?? ROLE_OPTIONS[0];
@@ -95,6 +96,29 @@ export default function Login({ forcedRole = "" }) {
     } catch (error) {
       setErrorMessage(error?.message || "Authentication failed. Please try again.");
     } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (!googleOAuthEnabled) {
+      setErrorMessage(
+        "Google sign-in is not configured yet. Enable Google in Supabase Authentication Providers, add the Supabase callback URL in Google Cloud, then set VITE_ENABLE_GOOGLE_AUTH=true."
+      );
+      return;
+    }
+
+    setLoading(true);
+    setErrorMessage("");
+    setInfoMessage("");
+
+    try {
+      await signInWithGoogle({
+        role,
+        redirectTo: `${window.location.origin}${redirectTo || getDefaultPageForRole(role)}`,
+      });
+    } catch (error) {
+      setErrorMessage(error?.message || "Google sign-in could not be started.");
       setLoading(false);
     }
   };
@@ -294,6 +318,31 @@ export default function Login({ forcedRole = "" }) {
                     {mode === "signin" ? <KeyRound className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
                   </Button>
                 </form>
+
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-px flex-1 bg-white/10" />
+                    <span className="text-xs uppercase tracking-[0.2em] text-white/35">or continue with</span>
+                    <div className="h-px flex-1 bg-white/10" />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={loading}
+                    onClick={handleGoogleSignIn}
+                    className="h-12 w-full rounded-2xl border-white/10 bg-white/5 text-white hover:bg-white/10 hover:text-white"
+                  >
+                    {googleOAuthEnabled ? "Continue with Google" : "Google Sign-In Setup Required"}
+                  </Button>
+                  {!googleOAuthEnabled ? (
+                    <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-100">
+                      <AlertDescription>
+                        Enable Google in Supabase and set `VITE_ENABLE_GOOGLE_AUTH=true` after the provider is ready. This prevents the raw
+                        `provider is not enabled` page from opening.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                </div>
 
                 <p className="text-center text-sm text-white/45">
                   {mode === "signin" ? "Need an account?" : "Already have an account?"}{" "}

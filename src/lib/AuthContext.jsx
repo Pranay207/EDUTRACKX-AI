@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from "react";
 import { auth } from "@/api";
+import { authProviderConfig } from "@/lib/supabase";
 
 const AuthContext = createContext();
 
@@ -36,7 +37,7 @@ export const AuthProvider = ({ children }) => {
       setUser(nextUser);
       setIsAuthenticated(Boolean(nextUser));
       setAuthError(null);
-      setAppPublicSettings({ provider: "supabase" });
+      setAppPublicSettings({ provider: "supabase", googleOAuthEnabled: authProviderConfig.googleEnabled });
       setIsLoadingAuth(false);
     });
 
@@ -54,13 +55,13 @@ export const AuthProvider = ({ children }) => {
       const currentUser = await auth.me();
       setUser(currentUser);
       setIsAuthenticated(Boolean(currentUser));
-      setAppPublicSettings({ provider: "supabase" });
+      setAppPublicSettings({ provider: "supabase", googleOAuthEnabled: authProviderConfig.googleEnabled });
     } catch (error) {
       console.error("User auth check failed:", error);
       setUser(null);
       setIsAuthenticated(false);
       setAuthError(error);
-      setAppPublicSettings({ provider: "supabase" });
+      setAppPublicSettings({ provider: "supabase", googleOAuthEnabled: authProviderConfig.googleEnabled });
     } finally {
       setIsLoadingAuth(false);
     }
@@ -82,6 +83,11 @@ export const AuthProvider = ({ children }) => {
       setIsAuthenticated(true);
     }
     return result;
+  };
+
+  const signInWithGoogle = async (options) => {
+    setAuthError(null);
+    return auth.signInWithGoogle(options);
   };
 
   const logout = (shouldRedirect = true) => {
@@ -107,6 +113,7 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated,
         signIn,
         signUp,
+        signInWithGoogle,
         setUser,
         checkUserAuth,
         checkAppState,

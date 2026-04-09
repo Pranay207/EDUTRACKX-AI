@@ -57,7 +57,9 @@ import Dashboard from './pages/Dashboard';
 import Enrollments from './pages/Enrollments';
 import Gradebook from './pages/Gradebook';
 import Home from './pages/Home';
+import IntegrationCenter from './pages/IntegrationCenter';
 import Login from './pages/Login';
+import Notifications from './pages/Notifications';
 import ParentLogin from './pages/ParentLogin';
 import ParentAlerts from './pages/ParentAlerts';
 import ParentAttendance from './pages/ParentAttendance';
@@ -89,7 +91,9 @@ export const PAGES = {
     "Enrollments": Enrollments,
     "Gradebook": Gradebook,
     "Home": Home,
+    "IntegrationCenter": IntegrationCenter,
     "Login": Login,
+    "Notifications": Notifications,
     "ParentLogin": ParentLogin,
     "ParentAlerts": ParentAlerts,
     "ParentAttendance": ParentAttendance,

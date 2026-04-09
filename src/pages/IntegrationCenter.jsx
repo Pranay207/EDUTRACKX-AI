@@ -1,0 +1,996 @@
+import React, { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  BellRing,
+  Building2,
+  Cloud,
+  DatabaseZap,
+  Fingerprint,
+  Mail,
+  MessageSquareShare,
+  QrCode,
+  ShieldCheck,
+  Smartphone,
+  UserRoundCheck,
+  Wifi,
+} from "lucide-react";
+import { entities, storage } from "@/api";
+import { useAuth } from "@/lib/AuthContext";
+import { useAcademicEntities, buildClassSectionOverview, filterTeacherSubjects, normalizeId } from "@/lib/portalData";
+import { getUpcomingExamAssignments } from "@/lib/academicIntelligence";
+import { resolveParentEmailForStudent } from "@/lib/communication";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+
+const INTEGRATION_BLUEPRINT = [
+  {
+    key: "erp_sis",
+    title: "ERP / SIS Sync",
+    icon: Building2,
+    summary: "Sync students, teachers, classes, sections, roll numbers, and admissions into EduTrackX.",
+    communicationDependency: "This becomes the source of truth for recipient lists and class-section targeting.",
+  },
+  {
+    key: "whatsapp",
+    title: "WhatsApp Business",
+    icon: MessageSquareShare,
+    summary: "Send attendance alerts, assignment reminders, exam notices, and urgent school updates to parents.",
+    communicationDependency: "Best primary channel for parent communication and high-read alerts.",
+  },
+  {
+    key: "google_login",
+    title: "Google Login",
+    icon: UserRoundCheck,
+    summary: "Enable faster sign-in for teachers, parents, and admin users with managed school accounts.",
+    communicationDependency: "Reduces login friction and improves message delivery ownership accuracy.",
+  },
+  {
+    key: "cloud_storage",
+    title: "Cloud Storage",
+    icon: Cloud,
+    summary: "Store study materials, assignment files, reports, circular PDFs, and evidence images securely.",
+    communicationDependency: "Supports attachment delivery for reports, circulars, and shared classroom resources.",
+  },
+  {
+    key: "attendance_capture",
+    title: "QR / Biometric Attendance",
+    icon: Fingerprint,
+    summary: "Capture real attendance from QR scans or biometric devices and sync it into class dashboards.",
+    communicationDependency: "Triggers same-day absence alerts and attendance exception workflows.",
+  },
+];
+
+const TEMPLATE_LIBRARY = [
+  { id: "attendance_alert", title: "Attendance Alert", body: "Your child was marked absent today. Please contact the school if this was recorded in error." },
+  { id: "assignment_reminder", title: "Assignment Reminder", body: "A due assignment is still pending. Please review the portal and submit before the deadline." },
+  { id: "exam_notice", title: "Exam Notice", body: "An upcoming exam is scheduled soon. Please review the timetable and revision plan in EduTrackX." },
+  { id: "school_notice", title: "School Notice", body: "A new school circular has been published. Please review the latest update in the parent portal." },
+];
+
+const AUDIENCE_OPTIONS = [
+  { value: "parents", label: "Parents" },
+  { value: "students", label: "Students" },
+  { value: "teachers", label: "Teachers" },
+  { value: "class_section", label: "Class / Section" },
+  { value: "all", label: "All Users" },
+];
+
+const CHANNEL_OPTIONS = [
+  { value: "in_app", label: "In-app" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "email", label: "Email" },
+  { value: "sms", label: "SMS" },
+];
+
+const STATUS_STYLES = {
+  planned: "bg-amber-100 text-amber-700",
+  active: "bg-emerald-100 text-emerald-700",
+  blocked: "bg-red-100 text-red-700",
+};
+
+function formatStatusLabel(status) {
+  return String(status || "planned")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (match) => match.toUpperCase());
+}
+
+function estimateAudienceSize({ audience, className, sectionName, classSections, enrollmentCount, subjectCount }) {
+  if (audience === "all") {
+    return enrollmentCount;
+  }
+
+  if (audience === "teachers") {
+    return subjectCount;
+  }
+
+  if (audience === "class_section") {
+    return classSections
+      .filter((entry) => (!className || entry.className === className) && (!sectionName || entry.sectionName === sectionName))
+      .reduce((sum, entry) => sum + entry.students, 0);
+  }
+
+  return enrollmentCount;
+}
+
+export default function IntegrationCenter() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const { subjects, enrollments, assignments } = useAcademicEntities();
+  const [selectedTemplateId, setSelectedTemplateId] = useState(TEMPLATE_LIBRARY[0].id);
+  const [campaignForm, setCampaignForm] = useState({
+    title: "Attendance Alert",
+    body: TEMPLATE_LIBRARY[0].body,
+    audience: "parents",
+    channel: "whatsapp",
+    class_name: "",
+    section_name: "",
+    scheduled_for: "",
+  });
+  const [announcementForm, setAnnouncementForm] = useState({
+    title: "",
+    body: "",
+    channel: "in_app",
+  });
+  const [erpImportText, setErpImportText] = useState("");
+  const [erpImportMessage, setErpImportMessage] = useState("");
+  const [attachmentMessage, setAttachmentMessage] = useState("");
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+
+  const role = String(user?.role || "student").toLowerCase();
+  const teacherScopedSubjects = role === "teacher" ? filterTeacherSubjects(subjects, user) : subjects;
+  const subjectIds = new Set(teacherScopedSubjects.map((subject) => normalizeId(subject.id)));
+  const scopedEnrollments =
+    role === "teacher"
+      ? enrollments.filter(
+          (enrollment) => subjectIds.has(normalizeId(enrollment.subject_id)) && String(enrollment.status || "").toLowerCase() !== "dropped"
+        )
+      : enrollments.filter((enrollment) => String(enrollment.status || "").toLowerCase() !== "dropped");
+  const classSections = useMemo(
+    () => buildClassSectionOverview({ subjects: teacherScopedSubjects, enrollments: scopedEnrollments }),
+    [scopedEnrollments, teacherScopedSubjects]
+  );
+
+  const { data: integrationConfigs = [] } = useQuery({
+    queryKey: ["integration-configs"],
+    queryFn: () => entities.IntegrationConfig.list(),
+    initialData: [],
+  });
+
+  const { data: campaigns = [] } = useQuery({
+    queryKey: ["communication-campaigns"],
+    queryFn: () => entities.CommunicationCampaign.list("-created_date"),
+    initialData: [],
+  });
+
+  const { data: announcements = [] } = useQuery({
+    queryKey: ["system-announcements"],
+    queryFn: () => entities.SystemAnnouncement.list("-created_date"),
+    initialData: [],
+  });
+
+  const { data: deliveryLogs = [] } = useQuery({
+    queryKey: ["notification-delivery-log"],
+    queryFn: () => entities.NotificationDeliveryLog.list("-created_date"),
+    initialData: [],
+  });
+
+  const configMap = useMemo(
+    () => new Map(integrationConfigs.map((config) => [String(config.integration_key || ""), config])),
+    [integrationConfigs]
+  );
+
+  const integrationCards = INTEGRATION_BLUEPRINT.map((item) => {
+    const config = configMap.get(item.key);
+    return {
+      ...item,
+      id: config?.id || null,
+      status: config?.status || "planned",
+      notes: config?.notes || "",
+      owner: config?.owner || "Operations",
+    };
+  });
+
+  const saveIntegrationMutation = useMutation({
+    mutationFn: async ({ id, integration_key, status, notes, title }) => {
+      const payload = {
+        integration_key,
+        title,
+        status,
+        notes,
+        owner: user?.email || user?.full_name || "operations",
+      };
+
+      if (id) {
+        return entities.IntegrationConfig.update(id, payload);
+      }
+
+      return entities.IntegrationConfig.create(payload);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["integration-configs"] }),
+  });
+
+  const sendCampaignMutation = useMutation({
+    mutationFn: async (payload) => {
+      const campaign = await entities.CommunicationCampaign.create(payload);
+      const notification = await entities.SystemNotification.create({
+        title: payload.title,
+        message: payload.message,
+        audience: payload.audience,
+        class_name: payload.class_name || "",
+        section_name: payload.section_name || "",
+        channel: payload.channel,
+        status: payload.scheduled_for ? "scheduled" : "published",
+        campaign_id: campaign.id,
+        created_by: payload.created_by,
+      });
+
+      await entities.NotificationDeliveryLog.create({
+        source_type: "campaign",
+        source_id: campaign.id,
+        notification_id: notification.id,
+        channel: payload.channel,
+        audience: payload.audience,
+        estimated_recipients: payload.estimated_recipients,
+        delivery_status: payload.scheduled_for ? "scheduled" : "queued",
+        created_by: payload.created_by,
+      });
+
+      return campaign;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["communication-campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
+      setCampaignForm((current) => ({
+        ...current,
+        scheduled_for: "",
+      }));
+    },
+  });
+
+  const publishAnnouncementMutation = useMutation({
+    mutationFn: async (payload) => {
+      const announcement = await entities.SystemAnnouncement.create(payload);
+      const notification = await entities.SystemNotification.create({
+        title: payload.title,
+        message: payload.body,
+        audience: "all",
+        channel: payload.channel,
+        status: "published",
+        announcement_id: announcement.id,
+        created_by: payload.created_by,
+      });
+
+      await entities.NotificationDeliveryLog.create({
+        source_type: "announcement",
+        source_id: announcement.id,
+        notification_id: notification.id,
+        channel: payload.channel,
+        audience: "all",
+        estimated_recipients: scopedEnrollments.length,
+        delivery_status: "queued",
+        created_by: payload.created_by,
+      });
+
+      return announcement;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["system-announcements"] });
+      queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
+      setAnnouncementForm({ title: "", body: "", channel: "in_app" });
+    },
+  });
+
+  const reminderAutomationMutation = useMutation({
+    mutationFn: async ({ type }) => {
+      const relevantAssignments = type === "exam" ? getUpcomingExamAssignments(scopedAssignments, new Date()) : dueSoonAssignments;
+      const jobs = [];
+
+      scopedEnrollments.forEach((enrollment) => {
+        relevantAssignments
+          .filter((assignment) => normalizeId(assignment.subject_id) === normalizeId(enrollment.subject_id))
+          .forEach((assignment) => {
+            const studentEmail = enrollment.student_email || enrollment.studentEmail || enrollment.created_by || "";
+            const parentEmail = resolveParentEmailForStudent(
+              {
+                studentEmail,
+                studentKey: enrollment.student_id || enrollment.studentId || enrollment.created_by_id || "",
+              },
+              scopedEnrollments
+            );
+            jobs.push({ assignment, studentEmail, parentEmail });
+          });
+      });
+
+      const uniqueJobs = jobs.filter(
+        (job, index, list) =>
+          list.findIndex(
+            (entry) =>
+              entry.studentEmail === job.studentEmail && normalizeId(entry.assignment.id) === normalizeId(job.assignment.id)
+          ) === index
+      );
+
+      await Promise.all(
+        uniqueJobs.map(async (job) => {
+          const title = type === "exam" ? "Upcoming Exam Reminder" : "Assignment Due Reminder";
+          const message =
+            type === "exam"
+              ? `${job.assignment.title || "Exam"} is scheduled for ${job.assignment.due_date || "the upcoming date"}. Review your revision plan in EduTrackX.`
+              : `${job.assignment.title || "Assignment"} is due on ${job.assignment.due_date || "the scheduled date"}. Please submit it from EduTrackX before the deadline.`;
+
+          const studentNotification = await entities.SystemNotification.create({
+            title,
+            message,
+            target_email: job.studentEmail,
+            channel: "in_app",
+            audience: "students",
+            status: "published",
+            created_by: user?.email || "",
+            assignment_id: job.assignment.id,
+            subject_id: job.assignment.subject_id,
+          });
+
+          await entities.NotificationDeliveryLog.create({
+            source_type: type,
+            source_id: job.assignment.id,
+            notification_id: studentNotification.id,
+            channel: "in_app",
+            audience: "students",
+            estimated_recipients: 1,
+            delivery_status: "queued",
+            created_by: user?.email || "",
+            student_email: job.studentEmail,
+          });
+
+          if (job.parentEmail) {
+            const parentNotification = await entities.SystemNotification.create({
+              title,
+              message,
+              target_email: job.parentEmail,
+              channel: "in_app",
+              audience: "parents",
+              status: "published",
+              created_by: user?.email || "",
+              assignment_id: job.assignment.id,
+              subject_id: job.assignment.subject_id,
+            });
+
+            await Promise.all([
+              entities.ParentCommunicationLog.create({
+                teacher_email: user?.email || "",
+                student_email: job.studentEmail,
+                parent_email: job.parentEmail,
+                message,
+                subject_name:
+                  teacherScopedSubjects.find((subject) => normalizeId(subject.id) === normalizeId(job.assignment.subject_id))?.name || "",
+                communication_type: type === "exam" ? "exam_reminder" : "assignment_reminder",
+              }),
+              entities.NotificationDeliveryLog.create({
+                source_type: type,
+                source_id: job.assignment.id,
+                notification_id: parentNotification.id,
+                channel: "whatsapp",
+                audience: "parents",
+                estimated_recipients: 1,
+                delivery_status: "queued",
+                created_by: user?.email || "",
+                student_email: job.studentEmail,
+                parent_email: job.parentEmail,
+              }),
+            ]);
+          }
+        })
+      );
+
+      return uniqueJobs.length;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
+      queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
+    },
+  });
+
+  const erpSyncMutation = useMutation({
+    mutationFn: async () => {
+      const parsed = JSON.parse(erpImportText || "{}");
+      const studentsPayload = Array.isArray(parsed.students) ? parsed.students : [];
+      const subjectsPayload = Array.isArray(parsed.subjects) ? parsed.subjects : [];
+
+      await entities.IntegrationSyncJob.create({
+        integration_type: "erp_sis",
+        created_by: user?.email || "",
+        status: "staged",
+        student_count: studentsPayload.length,
+        subject_count: subjectsPayload.length,
+        payload_snapshot: JSON.stringify({
+          students: studentsPayload.slice(0, 5),
+          subjects: subjectsPayload.slice(0, 5),
+        }),
+      });
+
+      return { studentCount: studentsPayload.length, subjectCount: subjectsPayload.length };
+    },
+    onSuccess: (result) => {
+      setErpImportMessage(`ERP/SIS sync staged with ${result.studentCount} students and ${result.subjectCount} subjects.`);
+      setErpImportText("");
+    },
+    onError: (error) => {
+      setErpImportMessage(error?.message || "ERP/SIS payload could not be staged.");
+    },
+  });
+
+  const handleAttachmentUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setUploadingAttachment(true);
+    setAttachmentMessage("");
+
+    try {
+      const uploaded = await storage.uploadPublicFile(file, {
+        bucket: "edutrackx-assets",
+        folder: "announcements",
+      });
+
+      setAnnouncementForm((current) => ({
+        ...current,
+        attachment_url: uploaded.publicUrl,
+        attachment_name: uploaded.fileName,
+      }));
+      setAttachmentMessage(`Attached ${uploaded.fileName}`);
+    } catch (error) {
+      setAttachmentMessage(error?.message || "Attachment upload failed. Ensure the storage bucket exists.");
+    } finally {
+      setUploadingAttachment(false);
+      event.target.value = "";
+    }
+  };
+
+  const recentCampaigns = campaigns
+    .filter((campaign) => (role === "teacher" ? String(campaign.created_by || "").toLowerCase() === String(user?.email || "").toLowerCase() : true))
+    .slice(0, 8);
+  const recentAnnouncements = announcements.slice(0, 6);
+  const recentDeliveryLogs = deliveryLogs
+    .filter((entry) => (role === "teacher" ? String(entry.created_by || "").toLowerCase() === String(user?.email || "").toLowerCase() : true))
+    .slice(0, 8);
+  const scopedAssignments =
+    role === "teacher"
+      ? assignments.filter((assignment) => subjectIds.has(normalizeId(assignment.subject_id)))
+      : assignments;
+  const dueSoonAssignments = scopedAssignments.filter((assignment) => {
+    const dueDate = assignment?.due_date ? new Date(assignment.due_date) : null;
+    if (!(dueDate instanceof Date) || Number.isNaN(dueDate.getTime())) return false;
+    const diffDays = Math.ceil((dueDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    return diffDays >= 0 && diffDays <= 3;
+  });
+  const examAssignments = getUpcomingExamAssignments(scopedAssignments, new Date());
+  const estimatedRecipients = estimateAudienceSize({
+    audience: campaignForm.audience,
+    className: campaignForm.class_name,
+    sectionName: campaignForm.section_name,
+    classSections,
+    enrollmentCount: scopedEnrollments.length,
+    subjectCount: teacherScopedSubjects.length,
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="bg-gradient-to-r from-sky-600 to-blue-700 bg-clip-text text-3xl font-bold text-transparent">
+          Integration & Communication Center
+        </h1>
+        <p className="mt-1 text-slate-600">
+          Control the production rollout for ERP/SIS sync, WhatsApp, Google login, cloud storage, QR attendance, and all outbound school communication.
+        </p>
+      </div>
+
+      <Alert className="border-blue-200 bg-blue-50">
+        <ShieldCheck className="h-4 w-4 text-blue-600" />
+        <AlertTitle>Production Combo</AlertTitle>
+        <AlertDescription>
+          This hub is designed around your target stack: ERP/SIS + WhatsApp + Google Login + Cloud Storage + QR/Biometric Attendance, with communication workflows layered on top.
+        </AlertDescription>
+      </Alert>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardContent className="p-6">
+            <p className="text-sm text-slate-500">Scoped Classes</p>
+            <p className="mt-1 text-3xl font-bold text-slate-900">{classSections.length}</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardContent className="p-6">
+            <p className="text-sm text-slate-500">Reachable Students</p>
+            <p className="mt-1 text-3xl font-bold text-slate-900">{scopedEnrollments.length}</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardContent className="p-6">
+            <p className="text-sm text-slate-500">Recent Campaigns</p>
+            <p className="mt-1 text-3xl font-bold text-slate-900">{recentCampaigns.length}</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardContent className="p-6">
+            <p className="text-sm text-slate-500">Live Integrations</p>
+            <p className="mt-1 text-3xl font-bold text-slate-900">
+              {integrationCards.filter((item) => item.status === "active").length}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardContent className="p-6">
+            <p className="text-sm text-slate-500">Announcements</p>
+            <p className="mt-1 text-3xl font-bold text-slate-900">{recentAnnouncements.length}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Wifi className="h-5 w-5 text-blue-600" />
+              Production Integration Stack
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 md:grid-cols-2">
+            {integrationCards.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.key} className="rounded-2xl border border-slate-200 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="rounded-xl bg-slate-100 p-3">
+                        <Icon className="h-5 w-5 text-slate-700" />
+                      </div>
+                      <div>
+                        <p className="font-semibold text-slate-900">{item.title}</p>
+                        <p className="mt-1 text-sm text-slate-600">{item.summary}</p>
+                      </div>
+                    </div>
+                    <Badge className={STATUS_STYLES[item.status] || STATUS_STYLES.planned}>{formatStatusLabel(item.status)}</Badge>
+                  </div>
+                  <p className="mt-3 text-sm text-slate-500">{item.communicationDependency}</p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {["planned", "active", "blocked"].map((status) => (
+                      <Button
+                        key={status}
+                        size="sm"
+                        variant={item.status === status ? "default" : "outline"}
+                        onClick={() =>
+                          saveIntegrationMutation.mutate({
+                            id: item.id,
+                            integration_key: item.key,
+                            status,
+                            notes: item.notes,
+                            title: item.title,
+                          })
+                        }
+                        disabled={saveIntegrationMutation.isPending}
+                      >
+                        {formatStatusLabel(status)}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle>Communication Channels</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {[
+              ["WhatsApp", "Parent alerts, daily absence, urgent notices", MessageSquareShare, "bg-emerald-100 text-emerald-700"],
+              ["Email", "Formal reports, notices, circulars, receipts", Mail, "bg-blue-100 text-blue-700"],
+              ["SMS", "Backup urgent alerts for critical communication", Smartphone, "bg-amber-100 text-amber-700"],
+              ["In-app", "Dashboards, announcements, reminders, status", BellRing, "bg-violet-100 text-violet-700"],
+            ].map(([title, detail, Icon, tone]) => (
+              <div key={title} className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
+                <div className={`rounded-xl p-3 ${tone}`}>
+                  <Icon className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-900">{title}</p>
+                  <p className="text-sm text-slate-500">{detail}</p>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <MessageSquareShare className="h-5 w-5 text-indigo-600" />
+              Broadcast Composer
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <div className="space-y-2">
+                <Label htmlFor="template">Template</Label>
+                <select
+                  id="template"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  value={selectedTemplateId}
+                  onChange={(event) => {
+                    const template = TEMPLATE_LIBRARY.find((entry) => entry.id === event.target.value) || TEMPLATE_LIBRARY[0];
+                    setSelectedTemplateId(template.id);
+                    setCampaignForm((current) => ({
+                      ...current,
+                      title: template.title,
+                      body: template.body,
+                    }));
+                  }}
+                >
+                  {TEMPLATE_LIBRARY.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="audience">Audience</Label>
+                <select
+                  id="audience"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  value={campaignForm.audience}
+                  onChange={(event) => setCampaignForm((current) => ({ ...current, audience: event.target.value }))}
+                >
+                  {AUDIENCE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="channel">Channel</Label>
+                <select
+                  id="channel"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  value={campaignForm.channel}
+                  onChange={(event) => setCampaignForm((current) => ({ ...current, channel: event.target.value }))}
+                >
+                  {CHANNEL_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="schedule">Schedule</Label>
+                <Input
+                  id="schedule"
+                  type="datetime-local"
+                  value={campaignForm.scheduled_for}
+                  onChange={(event) => setCampaignForm((current) => ({ ...current, scheduled_for: event.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="class_name">Class</Label>
+                <select
+                  id="class_name"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  value={campaignForm.class_name}
+                  onChange={(event) => setCampaignForm((current) => ({ ...current, class_name: event.target.value }))}
+                >
+                  <option value="">All Classes</option>
+                  {[...new Set(classSections.map((entry) => entry.className))].map((className) => (
+                    <option key={className} value={className}>
+                      {className}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="section_name">Section</Label>
+                <select
+                  id="section_name"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  value={campaignForm.section_name}
+                  onChange={(event) => setCampaignForm((current) => ({ ...current, section_name: event.target.value }))}
+                >
+                  <option value="">All Sections</option>
+                  {classSections
+                    .filter((entry) => !campaignForm.class_name || entry.className === campaignForm.class_name)
+                    .map((entry) => (
+                      <option key={entry.key} value={entry.sectionName}>
+                        {entry.sectionName}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="campaign_title">Title</Label>
+              <Input
+                id="campaign_title"
+                value={campaignForm.title}
+                onChange={(event) => setCampaignForm((current) => ({ ...current, title: event.target.value }))}
+                placeholder="Attendance Alert"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="campaign_body">Message</Label>
+              <Textarea
+                id="campaign_body"
+                rows={6}
+                value={campaignForm.body}
+                onChange={(event) => setCampaignForm((current) => ({ ...current, body: event.target.value }))}
+                placeholder="Write the message body that should be sent to the selected audience."
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
+              <div>
+                <p className="font-semibold text-slate-900">Estimated recipients</p>
+                <p className="text-sm text-slate-500">
+                  {estimatedRecipients} user{estimatedRecipients === 1 ? "" : "s"} based on your current audience filter.
+                </p>
+              </div>
+              <Button
+                onClick={() =>
+                  sendCampaignMutation.mutate({
+                    title: campaignForm.title,
+                    message: campaignForm.body,
+                    channel: campaignForm.channel,
+                    audience: campaignForm.audience,
+                    class_name: campaignForm.class_name,
+                    section_name: campaignForm.section_name,
+                    scheduled_for: campaignForm.scheduled_for || null,
+                    created_by: user?.email || "",
+                    created_by_role: role,
+                    estimated_recipients: estimatedRecipients,
+                    delivery_status: campaignForm.scheduled_for ? "scheduled" : "queued",
+                  })
+                }
+                disabled={!campaignForm.title.trim() || !campaignForm.body.trim() || sendCampaignMutation.isPending}
+              >
+                {sendCampaignMutation.isPending ? "Saving..." : "Queue Campaign"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle>Recent Campaign Log</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {recentCampaigns.length > 0 ? (
+              recentCampaigns.map((campaign) => (
+                <div key={campaign.id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{campaign.title || "Communication Campaign"}</p>
+                      <p className="text-sm text-slate-500">
+                        {formatStatusLabel(campaign.delivery_status || "queued")} via {campaign.channel || "in_app"}
+                      </p>
+                    </div>
+                    <Badge className={STATUS_STYLES[campaign.delivery_status] || "bg-slate-100 text-slate-700"}>
+                      {formatStatusLabel(campaign.delivery_status || "queued")}
+                    </Badge>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600 line-clamp-3">{campaign.message}</p>
+                  <p className="mt-2 text-xs text-slate-400">
+                    Audience: {campaign.audience || "general"} • {campaign.estimated_recipients || 0} recipients
+                  </p>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-slate-500">No communication campaigns have been queued yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <QrCode className="h-5 w-5 text-indigo-600" />
+              Reminder Automation
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="text-sm text-slate-500">Assignments due soon</p>
+                <p className="mt-1 text-3xl font-bold text-slate-900">{dueSoonAssignments.length}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="text-sm text-slate-500">Upcoming exams</p>
+                <p className="mt-1 text-3xl font-bold text-slate-900">{examAssignments.length}</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button
+                onClick={() => reminderAutomationMutation.mutate({ type: "assignment" })}
+                disabled={reminderAutomationMutation.isPending || dueSoonAssignments.length === 0}
+              >
+                Run Assignment Reminders
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => reminderAutomationMutation.mutate({ type: "exam" })}
+                disabled={reminderAutomationMutation.isPending || examAssignments.length === 0}
+              >
+                Run Exam Reminders
+              </Button>
+            </div>
+            <p className="text-sm text-slate-500">
+              These automations create in-app student notifications immediately and queue parent communication records for WhatsApp-ready delivery.
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <DatabaseZap className="h-5 w-5 text-blue-600" />
+              ERP / SIS Sync Workspace
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Paste a JSON payload with `students` and `subjects` arrays to stage an ERP/SIS sync job for validation and rollout planning.
+            </p>
+            <Textarea
+              rows={8}
+              value={erpImportText}
+              onChange={(event) => setErpImportText(event.target.value)}
+              placeholder='{"students":[{"student_email":"student@example.com","class_name":"Grade 10","section_name":"A","parent_email":"parent@example.com"}],"subjects":[{"name":"Mathematics","code":"MATH-10","class_name":"Grade 10","section_name":"A"}]}'
+            />
+            <Button onClick={() => erpSyncMutation.mutate()} disabled={!erpImportText.trim() || erpSyncMutation.isPending}>
+              {erpSyncMutation.isPending ? "Staging..." : "Stage ERP/SIS Sync"}
+            </Button>
+            {erpImportMessage ? <p className="text-sm text-slate-500">{erpImportMessage}</p> : null}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <BellRing className="h-5 w-5 text-amber-600" />
+              Announcement Center
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="announcement_title">Announcement title</Label>
+              <Input
+                id="announcement_title"
+                value={announcementForm.title}
+                onChange={(event) => setAnnouncementForm((current) => ({ ...current, title: event.target.value }))}
+                placeholder="School closure notice"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="announcement_channel">Default channel</Label>
+              <select
+                id="announcement_channel"
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                value={announcementForm.channel}
+                onChange={(event) => setAnnouncementForm((current) => ({ ...current, channel: event.target.value }))}
+              >
+                {CHANNEL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="announcement_body">Notice body</Label>
+              <Textarea
+                id="announcement_body"
+                rows={5}
+                value={announcementForm.body}
+                onChange={(event) => setAnnouncementForm((current) => ({ ...current, body: event.target.value }))}
+                placeholder="Share an admin notice, holiday circular, operational update, or emergency instruction."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="announcement_attachment">Cloud attachment</Label>
+              <Input
+                id="announcement_attachment"
+                type="file"
+                onChange={handleAttachmentUpload}
+                disabled={uploadingAttachment}
+              />
+              {attachmentMessage ? <p className="text-sm text-slate-500">{attachmentMessage}</p> : null}
+              {announcementForm.attachment_name ? (
+                <p className="text-sm text-slate-500">Attached: {announcementForm.attachment_name}</p>
+              ) : null}
+            </div>
+            <Button
+              onClick={() =>
+                publishAnnouncementMutation.mutate({
+                  title: announcementForm.title,
+                  body: announcementForm.body,
+                  channel: announcementForm.channel,
+                  attachment_url: announcementForm.attachment_url || "",
+                  attachment_name: announcementForm.attachment_name || "",
+                  created_by: user?.email || "",
+                  status: "published",
+                })
+              }
+              disabled={!announcementForm.title.trim() || !announcementForm.body.trim() || publishAnnouncementMutation.isPending}
+            >
+              {publishAnnouncementMutation.isPending ? "Publishing..." : "Publish Announcement"}
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle>Delivery Log & Rollout Checklist</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 md:grid-cols-2">
+            {recentDeliveryLogs.length > 0 ? (
+              recentDeliveryLogs.map((entry) => (
+                <div key={entry.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="font-semibold text-slate-900">
+                    {formatStatusLabel(entry.delivery_status || "queued")} via {entry.channel || "in_app"}
+                  </p>
+                  <p className="mt-2 text-sm text-slate-600">
+                    {entry.audience || "general"} audience • {entry.estimated_recipients || 0} estimated recipients
+                  </p>
+                </div>
+              ))
+            ) : null}
+            {[
+              "Map ERP/SIS student and parent identifiers to roll number, class, and section.",
+              "Route absence alerts to WhatsApp first and SMS as backup for urgent failures.",
+              "Enable Google login for staff and parents before opening live communication flows.",
+              "Store circulars, reports, and attachments in cloud storage instead of local-only uploads.",
+              "Use QR/biometric attendance as the trigger source for same-day communication automations.",
+              "Standardize templates for attendance, assignments, exams, fee reminders, and general notices.",
+            ].map((item) => (
+              <div key={item} className="rounded-xl border border-slate-200 p-4">
+                <p className="text-sm text-slate-700">{item}</p>
+              </div>
+            ))}
+            {recentAnnouncements.length > 0 ? (
+              recentAnnouncements.map((announcement) => (
+                <div key={announcement.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="font-semibold text-slate-900">{announcement.title}</p>
+                  <p className="mt-2 text-sm text-slate-600 line-clamp-3">{announcement.body}</p>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">
+                Published announcements will appear here once your communication team starts using the center.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
