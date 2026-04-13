@@ -11,7 +11,8 @@ const PORTALS = [
     email: "student@edutrackx.com",
     initials: "ST",
     tagline: "Grades, planning, and AI study support",
-    description: "Track grades, assignments, attendance, study sessions, and your AI-powered academic support tools.",
+    description:
+      "Track grades, assignments, attendance, study sessions, and your AI-powered academic support tools.",
     dashboardUrl: createPageUrl("Dashboard"),
     loginUrl: createPageUrl("StudentLogin"),
     bg: "bg-gradient-to-br from-[#0f1e3d] to-[#0a1628]",
@@ -22,7 +23,12 @@ const PORTALS = [
     btnBg: "from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500",
     accentColor: "text-blue-400",
     ringColor: "ring-blue-500/30",
-    highlights: ["Grades and GPA", "Assignments and deadlines", "Attendance and study logs", "AI study insights"],
+    highlights: [
+      "Grades and GPA",
+      "Assignments and deadlines",
+      "Attendance and study logs",
+      "AI study insights",
+    ],
     label: "Student",
   },
   {
@@ -32,7 +38,8 @@ const PORTALS = [
     email: "teacher@edutrackx.com",
     initials: "TC",
     tagline: "Classes, students, marks, and attendance",
-    description: "Manage your subjects, monitor student progress, take attendance, record marks, and review AI-supported insights.",
+    description:
+      "Manage your subjects, monitor student progress, take attendance, record marks, and review AI-supported insights.",
     dashboardUrl: createPageUrl("TeacherDashboard"),
     loginUrl: createPageUrl("TeacherLogin"),
     bg: "bg-gradient-to-br from-[#0d2318] to-[#091a12]",
@@ -43,7 +50,12 @@ const PORTALS = [
     btnBg: "from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500",
     accentColor: "text-emerald-400",
     ringColor: "ring-emerald-500/30",
-    highlights: ["Class performance overview", "Attendance management", "Marks and grade tracking", "Student risk visibility"],
+    highlights: [
+      "Class performance overview",
+      "Attendance management",
+      "Marks and grade tracking",
+      "Student risk visibility",
+    ],
     label: "Teacher",
   },
   {
@@ -53,7 +65,8 @@ const PORTALS = [
     email: "parent@edutrackx.com",
     initials: "PR",
     tagline: "Child progress, grades, and alerts",
-    description: "Monitor your child’s academic progress in read-only mode with grades, attendance, reminders, and alerts.",
+    description:
+      "Monitor your child's academic progress in read-only mode with grades, attendance, reminders, and alerts.",
     dashboardUrl: createPageUrl("ParentDashboard"),
     loginUrl: createPageUrl("ParentLogin"),
     bg: "bg-gradient-to-br from-[#1b1432] to-[#110a1f]",
@@ -74,7 +87,8 @@ const PORTALS = [
     email: "admin@edutrackx.com",
     initials: "AD",
     tagline: "Institution setup and oversight",
-    description: "Access the main system with administrative visibility for setup, review, and institution-level monitoring.",
+    description:
+      "Access the main system with administrative visibility for setup, review, and institution-level monitoring.",
     dashboardUrl: createPageUrl("Dashboard"),
     loginUrl: createPageUrl("AdminLogin"),
     bg: "bg-gradient-to-br from-[#1a0d2e] to-[#120820]",
@@ -102,14 +116,12 @@ export default function Home() {
           <Sparkles className="h-3.5 w-3.5 text-yellow-400" />
           <span className="text-xs font-medium tracking-wide text-white/60">AI-Powered Academic Management</span>
         </div>
-        <h1 className="mb-4 text-5xl font-black tracking-tight text-white md:text-7xl">
-          Edu
-          <span className="bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-400 bg-clip-text text-transparent">
-            TrackX
-          </span>
+        <p className="mb-4 text-sm font-semibold uppercase tracking-[0.3em] text-white/35">EduTrackX</p>
+        <h1 className="mx-auto mb-4 max-w-4xl text-4xl font-black tracking-tight text-white md:text-6xl">
+          Choose your portal.
         </h1>
-        <p className="mx-auto max-w-2xl text-base text-white/40">
-          Choose your portal and continue with a clean sign-in or account creation flow for student, teacher, parent, or admin access.
+        <p className="mx-auto max-w-3xl text-base leading-7 text-white/45">
+          Select Student, Teacher, Parent, or Admin access and continue into the right EduTrackX workspace for your role.
         </p>
       </div>
 

@@ -92,6 +92,65 @@ function uniqueClassSectionRows(enrollments = []) {
     .sort((left, right) => `${left.className}-${left.sectionName}`.localeCompare(`${right.className}-${right.sectionName}`));
 }
 
+function buildClassSectionCatalog(enrollments = []) {
+  const catalog = new Map();
+
+  enrollments
+    .filter((enrollment) => String(enrollment.status || "").toLowerCase() !== "dropped")
+    .forEach((enrollment) => {
+      const className = String(enrollment.class_name || "").trim();
+      const sectionName = String(enrollment.section_name || "").trim();
+      const studentEmail = String(enrollment.student_email || enrollment.studentEmail || enrollment.created_by || "").trim().toLowerCase();
+
+      if (!className || !studentEmail) {
+        return;
+      }
+
+      if (!catalog.has(className)) {
+        catalog.set(className, {
+          className,
+          total: 0,
+          sections: new Map(),
+          seenStudents: new Set(),
+        });
+      }
+
+      const entry = catalog.get(className);
+      if (!entry.seenStudents.has(studentEmail)) {
+        entry.seenStudents.add(studentEmail);
+        entry.total += 1;
+      }
+
+      const sectionKey = sectionName || "";
+      if (!entry.sections.has(sectionKey)) {
+        entry.sections.set(sectionKey, {
+          sectionName,
+          total: 0,
+          seenStudents: new Set(),
+        });
+      }
+
+      const sectionEntry = entry.sections.get(sectionKey);
+      if (!sectionEntry.seenStudents.has(studentEmail)) {
+        sectionEntry.seenStudents.add(studentEmail);
+        sectionEntry.total += 1;
+      }
+    });
+
+  return Array.from(catalog.values())
+    .map((entry) => ({
+      className: entry.className,
+      total: entry.total,
+      sections: Array.from(entry.sections.values())
+        .map((section) => ({
+          sectionName: section.sectionName,
+          total: section.total,
+        }))
+        .sort((left, right) => String(left.sectionName || "").localeCompare(String(right.sectionName || ""))),
+    }))
+    .sort((left, right) => left.className.localeCompare(right.className));
+}
+
 function FeeInvoiceCard({
   invoice,
   role,
@@ -239,7 +298,40 @@ export default function Fees() {
   }, [visibleInvoices, statusFilter]);
 
   const summary = useMemo(() => summarizeFeeInvoices(visibleInvoices), [visibleInvoices]);
+  const classSectionCatalog = useMemo(() => buildClassSectionCatalog(enrollments), [enrollments]);
   const classOptions = useMemo(() => uniqueClassSectionRows(enrollments), [enrollments]);
+  const sectionOptions = useMemo(() => {
+    const match = classSectionCatalog.find((entry) => entry.className === scheduleForm.class_name);
+    return match?.sections || [];
+  }, [classSectionCatalog, scheduleForm.class_name]);
+  const matchingStudentCount = useMemo(() => {
+    if (scheduleForm.scope === "student") {
+      const targetEmail = String(scheduleForm.student_email || "").trim().toLowerCase();
+      if (!targetEmail) return 0;
+
+      return enrollments.some(
+        (enrollment) =>
+          String(enrollment.status || "").toLowerCase() !== "dropped" &&
+          String(enrollment.student_email || enrollment.studentEmail || enrollment.created_by || "").trim().toLowerCase() === targetEmail,
+      )
+        ? 1
+        : 0;
+    }
+
+    const className = String(scheduleForm.class_name || "").trim();
+    const sectionName = String(scheduleForm.section_name || "").trim();
+    if (!className) return 0;
+
+    return enrollments.filter((enrollment) => {
+      if (String(enrollment.status || "").toLowerCase() === "dropped") {
+        return false;
+      }
+
+      const sameClass = String(enrollment.class_name || "").trim() === className;
+      const sameSection = !sectionName || String(enrollment.section_name || "").trim() === sectionName;
+      return sameClass && sameSection;
+    }).length;
+  }, [enrollments, scheduleForm.class_name, scheduleForm.scope, scheduleForm.section_name, scheduleForm.student_email]);
   const onlinePaymentsEnabled = Boolean(razorpayConfig?.enabled && razorpayConfig?.keyId);
   const selectedInvoice =
     filteredInvoices.find((invoice) => String(invoice.id) === String(selectedInvoiceId)) ||
@@ -356,7 +448,35 @@ export default function Fees() {
 
   function handleScheduleChange(key, value) {
     setStatusMessage("");
-    setScheduleForm((current) => ({ ...current, [key]: value }));
+    setScheduleForm((current) => {
+      if (key === "scope") {
+        return {
+          ...current,
+          scope: value,
+          class_name: value === "student" ? "" : current.class_name,
+          section_name: value === "student" ? "" : current.section_name,
+          student_email: value === "student" ? current.student_email : "",
+          student_name: value === "student" ? current.student_name : "",
+          parent_email: value === "student" ? current.parent_email : "",
+        };
+      }
+
+      if (key === "class_name") {
+        const selectedClass = classSectionCatalog.find((entry) => entry.className === value);
+        const nextSections = selectedClass?.sections || [];
+        const currentSectionStillValid = nextSections.some(
+          (section) => String(section.sectionName || "") === String(current.section_name || ""),
+        );
+
+        return {
+          ...current,
+          class_name: value,
+          section_name: currentSectionStillValid ? current.section_name : "",
+        };
+      }
+
+      return { ...current, [key]: value };
+    });
   }
 
   function handleCreateSchedule(event) {
@@ -640,21 +760,31 @@ export default function Fees() {
                         onChange={(event) => handleScheduleChange("class_name", event.target.value)}
                       >
                         <option value="">Select class</option>
-                        {classOptions.map((option) => (
-                          <option key={option.key} value={option.className}>
-                            {option.className}
+                        {classSectionCatalog.map((option) => (
+                          <option key={option.className} value={option.className}>
+                            {option.className} ({option.total} active)
                           </option>
                         ))}
                       </select>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="fee_section_name">Section</Label>
-                      <Input
+                      <select
                         id="fee_section_name"
+                        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                         value={scheduleForm.section_name}
                         onChange={(event) => handleScheduleChange("section_name", event.target.value)}
-                        placeholder="A"
-                      />
+                        disabled={!scheduleForm.class_name}
+                      >
+                        <option value="">
+                          {scheduleForm.class_name ? "All active sections" : "Select class first"}
+                        </option>
+                        {sectionOptions.map((option) => (
+                          <option key={`${scheduleForm.class_name}-${option.sectionName || "general"}`} value={option.sectionName}>
+                            {option.sectionName || "General"} ({option.total} active)
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="fee_due_date">Due Date</Label>
@@ -691,9 +821,31 @@ export default function Fees() {
                   />
                 </div>
 
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">
+                  <p className="font-semibold text-slate-900">
+                    {scheduleForm.scope === "student" ? "Matched active student" : "Matched active students"}: {matchingStudentCount}
+                  </p>
+                  {scheduleForm.scope === "student" ? (
+                    <p className="mt-1 text-slate-500">
+                      Enter the exact student email used in the student account or enrollment record.
+                    </p>
+                  ) : scheduleForm.class_name ? (
+                    <p className="mt-1 text-slate-500">
+                      {matchingStudentCount > 0
+                        ? `Invoices will be created for ${matchingStudentCount} active student${matchingStudentCount === 1 ? "" : "s"} in ${scheduleForm.class_name}${scheduleForm.section_name ? ` / ${scheduleForm.section_name}` : ""}.`
+                        : `No active students are currently enrolled in ${scheduleForm.class_name}${scheduleForm.section_name ? ` / ${scheduleForm.section_name}` : ""}.`}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-slate-500">Choose a class and optional section to preview the students who will receive this fee.</p>
+                  )}
+                </div>
+
                 {statusMessage ? <p className="text-sm text-slate-500">{statusMessage}</p> : null}
 
-                <Button type="submit" disabled={createScheduleMutation.isPending}>
+                <Button
+                  type="submit"
+                  disabled={createScheduleMutation.isPending || matchingStudentCount === 0}
+                >
                   <Plus className="mr-2 h-4 w-4" />
                   Create Schedule
                 </Button>
