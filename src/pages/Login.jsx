@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, KeyRound, Sparkles, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { getDefaultPageForRole } from "@/lib/roleAccess";
+import { createPageUrl } from "@/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -132,7 +133,7 @@ export default function Login({ forcedRole = "" }) {
           <div>
             {isRoleLocked ? (
               <Link
-                to="/"
+                to={createPageUrl("Home")}
                 className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/70 transition hover:bg-white/10 hover:text-white"
               >
                 <ArrowLeft className="h-4 w-4" />

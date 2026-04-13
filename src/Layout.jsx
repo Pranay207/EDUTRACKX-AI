@@ -132,6 +132,7 @@ export default function Layout({ children, currentPageName }) {
           : studentNavItems;
 
   if (
+    currentPageName === "Welcome" ||
     currentPageName === "Home" ||
     currentPageName === "Login" ||
     currentPageName === "StudentLogin" ||

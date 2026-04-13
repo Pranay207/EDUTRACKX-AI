@@ -47,41 +47,44 @@
  *
  * The mainPage value must match a key in the PAGES object exactly.
  */
-import AIAssistant from './pages/AIAssistant';
-import AIGrader from './pages/AIGrader';
-import AdminLogin from './pages/AdminLogin';
-import Achievements from './pages/Achievements';
-import Assignments from './pages/Assignments';
-import Attendance from './pages/Attendance';
-import Dashboard from './pages/Dashboard';
-import Documents from './pages/Documents';
-import Enrollments from './pages/Enrollments';
-import Fees from './pages/Fees';
-import Gradebook from './pages/Gradebook';
-import Home from './pages/Home';
-import IntegrationCenter from './pages/IntegrationCenter';
-import Login from './pages/Login';
-import Messages from './pages/Messages';
-import Notifications from './pages/Notifications';
-import ParentLogin from './pages/ParentLogin';
-import ParentAlerts from './pages/ParentAlerts';
-import ParentAttendance from './pages/ParentAttendance';
-import ParentDashboard from './pages/ParentDashboard';
-import ParentGrades from './pages/ParentGrades';
-import Profile from './pages/Profile';
-import ProgressReports from './pages/ProgressReports';
-import StudentLogin from './pages/StudentLogin';
-import StudyMaterials from './pages/StudyMaterials';
-import StudyPlanner from './pages/StudyPlanner';
-import Subjects from './pages/Subjects';
-import TeacherAssignments from './pages/TeacherAssignments';
-import TeacherAttendance from './pages/TeacherAttendance';
-import TeacherDashboard from './pages/TeacherDashboard';
-import TeacherLogin from './pages/TeacherLogin';
-import TeacherMarks from './pages/TeacherMarks';
-import TeacherStudents from './pages/TeacherStudents';
-import Timetable from './pages/Timetable';
+import { lazy } from 'react';
 import __Layout from './Layout.jsx';
+
+const AIAssistant = lazy(() => import('./pages/AIAssistant'));
+const AIGrader = lazy(() => import('./pages/AIGrader'));
+const AdminLogin = lazy(() => import('./pages/AdminLogin'));
+const Achievements = lazy(() => import('./pages/Achievements'));
+const Assignments = lazy(() => import('./pages/Assignments'));
+const Attendance = lazy(() => import('./pages/Attendance'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Documents = lazy(() => import('./pages/Documents'));
+const Enrollments = lazy(() => import('./pages/Enrollments'));
+const Fees = lazy(() => import('./pages/Fees'));
+const Gradebook = lazy(() => import('./pages/Gradebook'));
+const Home = lazy(() => import('./pages/Home'));
+const IntegrationCenter = lazy(() => import('./pages/IntegrationCenter'));
+const Login = lazy(() => import('./pages/Login'));
+const Messages = lazy(() => import('./pages/Messages'));
+const Notifications = lazy(() => import('./pages/Notifications'));
+const ParentLogin = lazy(() => import('./pages/ParentLogin'));
+const ParentAlerts = lazy(() => import('./pages/ParentAlerts'));
+const ParentAttendance = lazy(() => import('./pages/ParentAttendance'));
+const ParentDashboard = lazy(() => import('./pages/ParentDashboard'));
+const ParentGrades = lazy(() => import('./pages/ParentGrades'));
+const Profile = lazy(() => import('./pages/Profile'));
+const ProgressReports = lazy(() => import('./pages/ProgressReports'));
+const StudentLogin = lazy(() => import('./pages/StudentLogin'));
+const StudyMaterials = lazy(() => import('./pages/StudyMaterials'));
+const StudyPlanner = lazy(() => import('./pages/StudyPlanner'));
+const Subjects = lazy(() => import('./pages/Subjects'));
+const TeacherAssignments = lazy(() => import('./pages/TeacherAssignments'));
+const TeacherAttendance = lazy(() => import('./pages/TeacherAttendance'));
+const TeacherDashboard = lazy(() => import('./pages/TeacherDashboard'));
+const TeacherLogin = lazy(() => import('./pages/TeacherLogin'));
+const TeacherMarks = lazy(() => import('./pages/TeacherMarks'));
+const TeacherStudents = lazy(() => import('./pages/TeacherStudents'));
+const Timetable = lazy(() => import('./pages/Timetable'));
+const Welcome = lazy(() => import('./pages/Welcome'));
 
 
 export const PAGES = {
@@ -119,10 +122,11 @@ export const PAGES = {
     "TeacherMarks": TeacherMarks,
     "TeacherStudents": TeacherStudents,
     "Timetable": Timetable,
+    "Welcome": Welcome,
 }
 
 export const pagesConfig = {
-    mainPage: "Home",
+    mainPage: "Welcome",
     Pages: PAGES,
     Layout: __Layout,
 };
