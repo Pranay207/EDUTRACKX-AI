@@ -54,11 +54,14 @@ import Achievements from './pages/Achievements';
 import Assignments from './pages/Assignments';
 import Attendance from './pages/Attendance';
 import Dashboard from './pages/Dashboard';
+import Documents from './pages/Documents';
 import Enrollments from './pages/Enrollments';
+import Fees from './pages/Fees';
 import Gradebook from './pages/Gradebook';
 import Home from './pages/Home';
 import IntegrationCenter from './pages/IntegrationCenter';
 import Login from './pages/Login';
+import Messages from './pages/Messages';
 import Notifications from './pages/Notifications';
 import ParentLogin from './pages/ParentLogin';
 import ParentAlerts from './pages/ParentAlerts';
@@ -77,6 +80,7 @@ import TeacherDashboard from './pages/TeacherDashboard';
 import TeacherLogin from './pages/TeacherLogin';
 import TeacherMarks from './pages/TeacherMarks';
 import TeacherStudents from './pages/TeacherStudents';
+import Timetable from './pages/Timetable';
 import __Layout from './Layout.jsx';
 
 
@@ -88,11 +92,14 @@ export const PAGES = {
     "Assignments": Assignments,
     "Attendance": Attendance,
     "Dashboard": Dashboard,
+    "Documents": Documents,
     "Enrollments": Enrollments,
+    "Fees": Fees,
     "Gradebook": Gradebook,
     "Home": Home,
     "IntegrationCenter": IntegrationCenter,
     "Login": Login,
+    "Messages": Messages,
     "Notifications": Notifications,
     "ParentLogin": ParentLogin,
     "ParentAlerts": ParentAlerts,
@@ -111,6 +118,7 @@ export const PAGES = {
     "TeacherLogin": TeacherLogin,
     "TeacherMarks": TeacherMarks,
     "TeacherStudents": TeacherStudents,
+    "Timetable": Timetable,
 }
 
 export const pagesConfig = {

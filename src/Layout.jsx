@@ -7,6 +7,7 @@ import {
   Brain,
   Calendar,
   ClipboardList,
+  CreditCard,
   FileText,
   Flame,
   GraduationCap,
@@ -14,7 +15,9 @@ import {
   LogOut,
   Medal,
   Menu,
+  MessageSquareShare,
   School,
+  ShieldCheck,
   Settings2,
   Timer,
   Trophy,
@@ -29,17 +32,21 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/AuthContext";
 import { getVisibleNotifications, readNotificationReads } from "@/lib/communication";
+import PwaControls from "@/components/pwa/PwaControls";
 
 const studentNavItems = [
   { title: "Dashboard", url: createPageUrl("Dashboard"), icon: LayoutDashboard },
   { title: "Subjects & Marks", url: createPageUrl("Subjects"), icon: BookOpen },
   { title: "Enrollments", url: createPageUrl("Enrollments"), icon: GraduationCap },
+  { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
   { title: "Gradebook", url: createPageUrl("Gradebook"), icon: Trophy },
   { title: "Progress Reports", url: createPageUrl("ProgressReports"), icon: FileText },
+  { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
   { title: "AI Auto-Grader", url: createPageUrl("AIGrader"), icon: Brain },
   { title: "Achievements", url: createPageUrl("Achievements"), icon: Medal },
   { title: "Assignments", url: createPageUrl("Assignments"), icon: ClipboardList },
   { title: "Attendance", url: createPageUrl("Attendance"), icon: Calendar },
+  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Study Planner", url: createPageUrl("StudyPlanner"), icon: Timer },
   { title: "Study Materials", url: createPageUrl("StudyMaterials"), icon: GraduationCap },
   { title: "AI Assistant", url: createPageUrl("AIAssistant"), icon: Brain },
@@ -52,7 +59,9 @@ const teacherNavItems = [
   { title: "My Students", url: createPageUrl("TeacherStudents"), icon: Users },
   { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
   { title: "Attendance", url: createPageUrl("TeacherAttendance"), icon: Calendar },
+  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
+  { title: "Messages", url: createPageUrl("Messages"), icon: MessageSquareShare },
   { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Integrations", url: createPageUrl("IntegrationCenter"), icon: Settings2 },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
@@ -61,8 +70,12 @@ const teacherNavItems = [
 const parentNavItems = [
   { title: "My Child", url: createPageUrl("ParentDashboard"), icon: School },
   { title: "Grades", url: createPageUrl("ParentGrades"), icon: Trophy },
+  { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
   { title: "Attendance", url: createPageUrl("ParentAttendance"), icon: Calendar },
+  { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
+  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Alerts", url: createPageUrl("ParentAlerts"), icon: BellRing },
+  { title: "Messages", url: createPageUrl("Messages"), icon: MessageSquareShare },
   { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
@@ -71,8 +84,12 @@ const adminNavItems = [
   { title: "Admin Dashboard", url: createPageUrl("Dashboard"), icon: LayoutDashboard },
   { title: "Teacher Overview", url: createPageUrl("TeacherDashboard"), icon: Users },
   { title: "Attendance Edit", url: createPageUrl("TeacherAttendance"), icon: Calendar },
+  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
+  { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
+  { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
   { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
   { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
+  { title: "Messages", url: createPageUrl("Messages"), icon: MessageSquareShare },
   { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Integrations", url: createPageUrl("IntegrationCenter"), icon: Settings2 },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
@@ -174,6 +191,8 @@ export default function Layout({ children, currentPageName }) {
               ) : null}
             </div>
           ) : null}
+
+          <PwaControls />
         </div>
 
         <nav className="flex-1 overflow-y-auto p-4">

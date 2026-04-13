@@ -17,6 +17,16 @@ import {
   useAcademicEntities,
 } from "@/lib/portalData";
 import { buildAttendanceAlertMessage, resolveParentEmailForStudent } from "@/lib/communication";
+import {
+  buildDynamicAttendanceCode,
+  createAttendanceCheckin,
+  createAttendanceSession,
+  getAttendanceCodeTimeLeft,
+  listAttendanceCheckins,
+  listAttendanceSessions,
+  updateAttendanceCheckin,
+  updateAttendanceSession,
+} from "@/lib/liveAttendance";
 
 const STATUS_OPTIONS = ["present", "absent", "late", "excused"];
 const LIVE_SESSION_DURATION_MINUTES = 2;
@@ -37,6 +47,10 @@ function getTimeRemainingLabel(expiresAt) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")} left`;
 }
 
+function lower(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
 export default function TeacherAttendance() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -48,6 +62,7 @@ export default function TeacherAttendance() {
   const [scanValue, setScanValue] = useState("");
   const [scanMessage, setScanMessage] = useState("");
   const [liveSession, setLiveSession] = useState(null);
+  const [liveCheckins, setLiveCheckins] = useState([]);
   const [countdownLabel, setCountdownLabel] = useState("");
 
   useEffect(() => {
@@ -72,7 +87,6 @@ export default function TeacherAttendance() {
   }, [selectedDate, selectedSubjectId]);
 
   useEffect(() => {
-    setLiveSession(null);
     setScanValue("");
     setScanMessage("");
   }, [selectedDate, selectedSubjectId]);
@@ -109,15 +123,55 @@ export default function TeacherAttendance() {
       String(record.date || "").startsWith(selectedDate)
   );
 
+  useEffect(() => {
+    const syncLiveAttendance = () => {
+      const matchingSession = listAttendanceSessions().find(
+        (session) =>
+          normalizeId(session.subject_id || session.subjectId) === normalizeId(selectedSubject?.id) &&
+          String(session.date || "") === String(selectedDate || "") &&
+          lower(session.teacher_email || session.teacherEmail) === lower(user?.email) &&
+          !session.finalizedAt
+      );
+
+      setLiveSession(matchingSession || null);
+      setLiveCheckins(
+        matchingSession
+          ? listAttendanceCheckins().filter(
+              (checkin) => String(checkin.attendance_session_id || "") === String(matchingSession.id || "")
+            )
+          : []
+      );
+    };
+
+    syncLiveAttendance();
+    const intervalId = window.setInterval(syncLiveAttendance, 1000);
+    const handleFocus = () => syncLiveAttendance();
+    window.addEventListener("focus", handleFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [selectedDate, selectedSubject?.id, user?.email]);
+
   const sessionMatchesSelection =
     liveSession &&
-    normalizeId(liveSession.subjectId) === normalizeId(selectedSubject?.id) &&
+    normalizeId(liveSession.subject_id || liveSession.subjectId) === normalizeId(selectedSubject?.id) &&
     String(liveSession.date || "") === String(selectedDate || "");
   const hasPendingLiveSession = Boolean(sessionMatchesSelection) && Boolean(liveSession) && !liveSession?.finalizedAt;
   const liveSessionOpen =
     hasPendingLiveSession &&
     new Date(liveSession.expiresAt).getTime() > Date.now();
-  const scannedStudentKeys = new Set(sessionMatchesSelection ? liveSession.scannedStudentKeys || [] : []);
+  const pendingCheckins = liveCheckins.filter((checkin) => String(checkin.status || "pending").toLowerCase() === "pending");
+  const approvedCheckins = liveCheckins.filter((checkin) => String(checkin.status || "").toLowerCase() === "approved");
+  const rejectedCheckins = liveCheckins.filter((checkin) => String(checkin.status || "").toLowerCase() === "rejected");
+  const approvedStudentKeys = new Set(
+    roster
+      .filter((student) => approvedCheckins.some((checkin) => attendanceBelongsToStudent(checkin, student)))
+      .map((student) => student.studentKey)
+  );
+  const currentDynamicCode = sessionMatchesSelection ? buildDynamicAttendanceCode(liveSession) : "------";
+  const codeRefreshInSeconds = sessionMatchesSelection ? getAttendanceCodeTimeLeft() : 0;
 
   useEffect(() => {
     if (!sessionMatchesSelection) {
@@ -267,14 +321,7 @@ export default function TeacherAttendance() {
 
       const entries = roster.map((student) => ({
         student,
-        status:
-          statusMap[student.studentKey] ||
-          existingRecords.find(
-            (record) =>
-              attendanceBelongsToStudent(record, student) &&
-              normalizeId(record.subject_id) === normalizeId(selectedSubject.id)
-          )?.status ||
-          "present",
+        status: getCurrentStatusForStudent(student),
       }));
 
       await persistAttendanceEntries(entries);
@@ -289,9 +336,11 @@ export default function TeacherAttendance() {
   });
 
   const getCurrentStatusForStudent = (student) =>
-    statusMap[student.studentKey] ||
-    existingRecords.find((record) => attendanceBelongsToStudent(record, student))?.status ||
-    "present";
+    approvedStudentKeys.has(student.studentKey)
+      ? "present"
+      : statusMap[student.studentKey] ||
+        existingRecords.find((record) => attendanceBelongsToStudent(record, student))?.status ||
+        "present";
 
   const attendanceSummary = useMemo(
     () =>
@@ -307,7 +356,7 @@ export default function TeacherAttendance() {
         },
         { total: 0, present: 0, absent: 0, late: 0, excused: 0 }
       ),
-    [existingRecords, roster, statusMap]
+    [approvedStudentKeys, existingRecords, roster, statusMap]
   );
 
   const setAllStatuses = (status) => {
@@ -325,8 +374,8 @@ export default function TeacherAttendance() {
       if (!selectedSubject) {
         throw new Error("Select a subject before scanning attendance.");
       }
-      if (!liveSessionOpen) {
-        throw new Error("Start a live attendance session before capturing QR or biometric attendance.");
+      if (!liveSessionOpen || !liveSession?.id) {
+        throw new Error("Start a live attendance session before capturing attendance.");
       }
 
       const normalizedScan = String(scanValue || "").trim().toLowerCase();
@@ -340,23 +389,49 @@ export default function TeacherAttendance() {
       if (!matchedStudent) {
         throw new Error("No enrolled student matched that QR/ID scan for this class.");
       }
-      if (scannedStudentKeys.has(matchedStudent.studentKey)) {
-        throw new Error(`${matchedStudent.studentName} has already been captured in this live session.`);
+      const existingCheckin = liveCheckins.find((checkin) => attendanceBelongsToStudent(checkin, matchedStudent));
+      if (existingCheckin) {
+        if (String(existingCheckin.status || "").toLowerCase() === "approved") {
+          throw new Error(`${matchedStudent.studentName} is already approved for this live session.`);
+        }
+
+        return updateAttendanceCheckin(existingCheckin.id, {
+          status: "approved",
+          source: existingCheckin.source || "student_portal",
+          approved_at: new Date().toISOString(),
+          approved_by: user?.email || "",
+          suspicious_reasons: existingCheckin.suspicious_reasons || [],
+        });
       }
 
-      setLiveSession((current) =>
-        current
-          ? {
-              ...current,
-              scannedStudentKeys: [...new Set([...(current.scannedStudentKeys || []), matchedStudent.studentKey])],
-            }
-          : current
-      );
-
-      return matchedStudent;
+      return createAttendanceCheckin({
+        attendance_session_id: liveSession.id,
+        session_code: currentDynamicCode,
+        subject_id: selectedSubject.id,
+        subject_name: selectedSubject.name,
+        date: selectedDate,
+        student_email: matchedStudent.studentEmail || "",
+        student_name: matchedStudent.studentName,
+        student_id: matchedStudent.studentKey,
+        teacher_email: user?.email || "",
+        source: "teacher_device",
+        status: "approved",
+        checked_in_at: new Date().toISOString(),
+        approved_at: new Date().toISOString(),
+        approved_by: user?.email || "",
+        network_verified: true,
+        suspicious_reasons: [],
+      });
     },
-    onSuccess: (student) => {
-      setScanMessage(`Captured ${student.studentName} for the live ${selectedSubject?.name || "class"} session.`);
+    onSuccess: (checkin) => {
+      setLiveCheckins((current) => {
+        const exists = current.some((entry) => String(entry.id) === String(checkin.id));
+        if (exists) {
+          return current.map((entry) => (String(entry.id) === String(checkin.id) ? { ...entry, ...checkin } : entry));
+        }
+        return [checkin, ...current];
+      });
+      setScanMessage(`Captured ${checkin.student_name} from the teacher device and marked them ready for present.`);
       setScanValue("");
     },
     onError: (error) => {
@@ -369,16 +444,22 @@ export default function TeacherAttendance() {
       if (!selectedSubject) {
         throw new Error("Select a subject before finalizing attendance.");
       }
-      if (!sessionMatchesSelection || !liveSession) {
+      if (!sessionMatchesSelection || !liveSession?.id) {
         throw new Error("Start a live attendance session first.");
       }
 
       const closedAt = new Date().toISOString();
+      const approvedKeys = new Set(
+        roster
+          .filter((student) => approvedCheckins.some((checkin) => attendanceBelongsToStudent(checkin, student)))
+          .map((student) => student.studentKey)
+      );
       const entries = roster.map((student) => ({
         student,
-        status: scannedStudentKeys.has(student.studentKey) ? "present" : "absent",
+        status: approvedKeys.has(student.studentKey) ? "present" : "absent",
         sessionMeta: {
           attendance_mode: "live_session",
+          attendance_session_id: liveSession.id,
           attendance_session_code: liveSession.code,
           attendance_session_started_at: liveSession.startedAt,
           attendance_session_expires_at: liveSession.expiresAt,
@@ -388,16 +469,34 @@ export default function TeacherAttendance() {
       }));
 
       await persistAttendanceEntries(entries);
-      setLiveSession((current) => (current ? { ...current, closedAt, finalizedAt: closedAt } : current));
+      pendingCheckins.forEach((checkin) => {
+        updateAttendanceCheckin(checkin.id, {
+          status: "rejected",
+          rejected_at: closedAt,
+          rejected_reason: "Not approved before finalization",
+        });
+      });
+
+      const updatedSession = updateAttendanceSession(liveSession.id, {
+        status: "finalized",
+        closedAt,
+        finalizedAt: closedAt,
+        approved_count: approvedCheckins.length,
+        rejected_count: rejectedCheckins.length + pendingCheckins.length,
+      });
+
+      return updatedSession;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["attendance"] });
       queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
       queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
       queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
+      setLiveSession(null);
+      setLiveCheckins([]);
       setStatusMap({});
       setScanValue("");
-      setScanMessage("Live session finalized. Scanned students were marked present and the rest of the roster was marked absent.");
+      setScanMessage("Attendance finalized. Approved check-ins were marked present and everyone else in the roster was marked absent.");
     },
   });
 
@@ -414,19 +513,42 @@ export default function TeacherAttendance() {
       setScanMessage("Select a subject before starting a live attendance session.");
       return;
     }
+    if (hasPendingLiveSession) {
+      setScanMessage("A live session is already active for this class.");
+      return;
+    }
 
     const startedAt = new Date();
     const expiresAt = new Date(startedAt.getTime() + LIVE_SESSION_DURATION_MINUTES * 60 * 1000);
-    setLiveSession({
+    const session = createAttendanceSession({
       code: createLiveSessionCode(),
-      subjectId: selectedSubject.id,
+      subject_id: selectedSubject.id,
+      subject_name: selectedSubject.name,
+      teacher_email: user?.email || "",
+      teacher_name: user?.full_name || "",
       date: selectedDate,
       startedAt: startedAt.toISOString(),
       expiresAt: expiresAt.toISOString(),
-      scannedStudentKeys: [],
-      startedBy: user?.email || "",
+      status: "open",
     });
-    setScanMessage("2-minute live attendance session started. Scan the students in class now, then finalize to auto-mark the rest absent.");
+    setLiveSession(session);
+    setLiveCheckins([]);
+    setScanMessage("2-minute live session started. The class code now rotates every 15 seconds, and students can check in from their Attendance page for your approval.");
+  };
+
+  const updateCheckinStatus = (checkinId, status) => {
+    const timestamp = new Date().toISOString();
+    const updatedCheckin = updateAttendanceCheckin(checkinId, {
+      status,
+      approved_at: status === "approved" ? timestamp : undefined,
+      approved_by: status === "approved" ? user?.email || "" : undefined,
+      rejected_at: status === "rejected" ? timestamp : undefined,
+      rejected_reason: status === "rejected" ? "Teacher rejected the check-in" : undefined,
+    });
+
+    setLiveCheckins((current) =>
+      current.map((checkin) => (String(checkin.id) === String(checkinId) ? { ...checkin, ...updatedCheckin } : checkin))
+    );
   };
 
   return (
@@ -494,20 +616,21 @@ export default function TeacherAttendance() {
 
       <Card className="bg-white/80 backdrop-blur-sm">
         <CardHeader>
-          <CardTitle>Teacher Device QR / Biometric Capture</CardTitle>
+          <CardTitle>Live Class Check-In</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
             <p className="font-semibold">Misuse-resistant attendance flow</p>
             <p className="mt-1">
-              Only students enrolled in the selected subject can be captured. Scans only count while a 2-minute live class session is open on the teacher device, and anyone in the roster who is not captured by finalization is marked absent.
+              Only students enrolled in the selected subject can join this session. Students use the live class code on their Attendance page, and you approve the right check-ins before finalizing attendance.
             </p>
           </div>
           {sessionMatchesSelection ? (
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-4">
               <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Live Session Code</p>
-                <p className="mt-1 text-2xl font-bold text-slate-900">{liveSession?.code || "------"}</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Rotating Class Code</p>
+                <p className="mt-1 text-2xl font-bold text-slate-900">{currentDynamicCode}</p>
+                <p className="mt-1 text-xs text-slate-500">Refreshes every 15 seconds for student check-in.</p>
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Window</p>
@@ -515,12 +638,20 @@ export default function TeacherAttendance() {
                   <TimerReset className="h-4 w-4 text-amber-600" />
                   {countdownLabel || "Not started"}
                 </p>
+                <p className="mt-1 text-xs text-slate-500">Code refresh in {codeRefreshInSeconds}s</p>
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Captured</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Approved</p>
                 <p className="mt-1 flex items-center gap-2 text-sm font-medium text-slate-900">
                   <QrCode className="h-4 w-4 text-blue-600" />
-                  {scannedStudentKeys.size} of {roster.length} roster students
+                  {approvedCheckins.length} of {roster.length} roster students
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pending</p>
+                <p className="mt-1 flex items-center gap-2 text-sm font-medium text-slate-900">
+                  <QrCode className="h-4 w-4 text-amber-600" />
+                  {pendingCheckins.length} waiting for approval
                 </p>
               </div>
             </div>
@@ -529,14 +660,14 @@ export default function TeacherAttendance() {
             <Input
               value={scanValue}
               onChange={(event) => setScanValue(event.target.value)}
-              placeholder="Scan QR token, roll number, student email, or student ID"
+              placeholder="Teacher device capture: scan QR token, roll number, student email, or student ID"
               disabled={!liveSessionOpen}
             />
             <Button
               onClick={() => qrMarkMutation.mutate()}
               disabled={!scanValue.trim() || !selectedSubject || qrMarkMutation.isPending || !liveSessionOpen}
             >
-              {qrMarkMutation.isPending ? "Capturing..." : "Mark Present"}
+              {qrMarkMutation.isPending ? "Capturing..." : "Approve Capture"}
             </Button>
           </div>
           {!liveSessionOpen ? (
@@ -544,12 +675,83 @@ export default function TeacherAttendance() {
               <Lock className="mt-0.5 h-4 w-4 shrink-0" />
               <p>
                 {hasPendingLiveSession
-                  ? "The live session window has ended. Finalize attendance now to mark scanned students present and everyone else absent."
-                  : "Start a live session before scanning. Students cannot self-mark from their own portal; only captures made on this teacher screen during the open window will count."}
+                  ? "The live session window has ended. Review the queue and finalize attendance now."
+                  : "Start a live session before students can check in or the teacher device can approve captures."}
               </p>
             </div>
           ) : null}
           {scanMessage ? <p className="text-sm text-slate-500">{scanMessage}</p> : null}
+        </CardContent>
+      </Card>
+
+      <Card className="bg-white/80 backdrop-blur-sm">
+        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <CardTitle>Teacher Approval Queue</CardTitle>
+          {pendingCheckins.length > 0 ? (
+            <Button type="button" variant="outline" onClick={() => pendingCheckins.forEach((checkin) => updateCheckinStatus(checkin.id, "approved"))}>
+              Approve All Pending
+            </Button>
+          ) : null}
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {liveCheckins.length > 0 ? (
+            liveCheckins.map((checkin) => {
+              const status = String(checkin.status || "pending").toLowerCase();
+              const suspiciousReasons = Array.isArray(checkin.suspicious_reasons) ? checkin.suspicious_reasons : [];
+              const isSuspicious = suspiciousReasons.length > 0 || checkin.network_verified === false;
+              return (
+                <div
+                  key={checkin.id}
+                  className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-900">{checkin.student_name || "Student"}</p>
+                    <p className="text-sm text-slate-500">{checkin.student_email || "No email"}</p>
+                    <p className="text-xs text-slate-400">
+                      {String(checkin.source || "student_portal").replaceAll("_", " ")} check-in
+                    </p>
+                    {isSuspicious ? (
+                      <div className="mt-2 space-y-1">
+                        <Badge className="bg-red-100 text-red-700">Suspicious check-in</Badge>
+                        {suspiciousReasons.map((reason) => (
+                          <p key={`${checkin.id}-${reason}`} className="text-xs text-red-600">
+                            {reason}
+                          </p>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      className={
+                        status === "approved"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : status === "rejected"
+                            ? "bg-red-100 text-red-700"
+                            : "bg-amber-100 text-amber-700"
+                      }
+                    >
+                      {status}
+                    </Badge>
+                    {status === "pending" ? (
+                      <>
+                        <Button type="button" size="sm" onClick={() => updateCheckinStatus(checkin.id, "approved")}>
+                          Approve
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => updateCheckinStatus(checkin.id, "rejected")}>
+                          Reject
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <p className="text-sm text-slate-500">
+              No check-ins yet. Students can enter the class code from their Attendance page, or you can approve them from the teacher device.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -566,13 +768,13 @@ export default function TeacherAttendance() {
             <Badge className="bg-slate-200 text-slate-700">{attendanceSummary.excused} excused</Badge>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" disabled={liveSessionOpen} onClick={() => setAllStatuses("present")}>
+            <Button type="button" variant="outline" disabled={hasPendingLiveSession} onClick={() => setAllStatuses("present")}>
               Mark All Present
             </Button>
-            <Button type="button" variant="outline" disabled={liveSessionOpen} onClick={() => setAllStatuses("absent")}>
+            <Button type="button" variant="outline" disabled={hasPendingLiveSession} onClick={() => setAllStatuses("absent")}>
               Mark All Absent
             </Button>
-            <Button type="button" variant="outline" disabled={liveSessionOpen} onClick={() => setStatusMap({})}>
+            <Button type="button" variant="outline" disabled={hasPendingLiveSession} onClick={() => setStatusMap({})}>
               Use Existing Statuses
             </Button>
           </div>
@@ -581,6 +783,7 @@ export default function TeacherAttendance() {
           ) : null}
           {roster.map((student) => {
             const value = getCurrentStatusForStudent(student);
+            const checkinStatus = liveCheckins.find((checkin) => attendanceBelongsToStudent(checkin, student))?.status || "";
 
             return (
               <div
@@ -594,13 +797,25 @@ export default function TeacherAttendance() {
                     <p className="text-xs text-slate-400">
                       {[student.rollNumber ? `Roll ${student.rollNumber}` : "", student.className, student.sectionName]
                         .filter(Boolean)
-                        .join(" • ")}
+                        .join(" - ")}
                     </p>
                   ) : null}
                   {sessionMatchesSelection ? (
                     <div className="mt-2">
-                      <Badge className={scannedStudentKeys.has(student.studentKey) ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
-                        {scannedStudentKeys.has(student.studentKey) ? "Captured In Class" : "Pending, becomes absent if not captured"}
+                      <Badge
+                        className={
+                          checkinStatus === "approved"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : checkinStatus === "rejected"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-700"
+                        }
+                      >
+                        {checkinStatus === "approved"
+                          ? "Approved for present"
+                          : checkinStatus === "rejected"
+                            ? "Rejected from live session"
+                            : "No approved check-in yet"}
                       </Badge>
                     </div>
                   ) : null}
@@ -612,7 +827,7 @@ export default function TeacherAttendance() {
                       variant={value === status ? "default" : "outline"}
                       size="sm"
                       className="capitalize"
-                      disabled={liveSessionOpen}
+                      disabled={hasPendingLiveSession}
                       onClick={() =>
                         setStatusMap((current) => ({
                           ...current,

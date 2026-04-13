@@ -1,4 +1,5 @@
 import "dotenv/config";
+import crypto from "node:crypto";
 import express from "express";
 import multer from "multer";
 import { GoogleGenerativeAI } from "@google/generative-ai";
@@ -13,6 +14,9 @@ if (!process.env.GEMINI_API_KEY) {
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "";
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "";
+const RAZORPAY_COMPANY_NAME = process.env.RAZORPAY_COMPANY_NAME || "EduTrackX";
 
 app.use(express.json({ limit: "5mb" }));
 
@@ -82,8 +86,124 @@ function buildInlineData(file) {
   };
 }
 
+function isRazorpayConfigured() {
+  return Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
+}
+
+function buildRazorpayAuthHeader() {
+  const encoded = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64");
+  return `Basic ${encoded}`;
+}
+
+async function parseProviderResponse(response) {
+  const payload = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const description =
+      payload?.error?.description ||
+      payload?.error?.reason ||
+      payload?.message ||
+      "Payment provider request failed.";
+    throw new Error(description);
+  }
+
+  return payload;
+}
+
 app.get("/api/ai/health", (_req, res) => {
   res.json({ ok: true });
+});
+
+app.get("/api/payments/razorpay/config", (_req, res) => {
+  res.json({
+    enabled: isRazorpayConfigured(),
+    keyId: isRazorpayConfigured() ? RAZORPAY_KEY_ID : "",
+    provider: "razorpay",
+    companyName: RAZORPAY_COMPANY_NAME,
+  });
+});
+
+app.post("/api/payments/razorpay/order", async (req, res) => {
+  try {
+    if (!isRazorpayConfigured()) {
+      return res.status(503).json({
+        error: "Razorpay is not configured on the server. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to enable online payments.",
+      });
+    }
+
+    const amount = Number(req.body?.amount);
+    const currency = String(req.body?.currency || "INR").trim().toUpperCase();
+    const receipt = String(req.body?.receipt || `fee-${Date.now()}`).trim();
+    const notes = req.body?.notes && typeof req.body.notes === "object" ? req.body.notes : {};
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ error: "A valid amount is required to create an online payment order." });
+    }
+
+    const orderResponse = await fetch("https://api.razorpay.com/v1/orders", {
+      method: "POST",
+      headers: {
+        Authorization: buildRazorpayAuthHeader(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        amount: Math.round(amount * 100),
+        currency,
+        receipt,
+        notes,
+      }),
+    });
+
+    const order = await parseProviderResponse(orderResponse);
+    return res.json({
+      order,
+      provider: "razorpay",
+      companyName: RAZORPAY_COMPANY_NAME,
+    });
+  } catch (error) {
+    console.error("Razorpay order creation error:", error);
+    return res.status(500).json({ error: error.message || "Could not create Razorpay order." });
+  }
+});
+
+app.post("/api/payments/razorpay/verify", async (req, res) => {
+  try {
+    if (!isRazorpayConfigured()) {
+      return res.status(503).json({
+        error: "Razorpay is not configured on the server. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to enable verification.",
+      });
+    }
+
+    const razorpayOrderId = String(req.body?.razorpay_order_id || "").trim();
+    const razorpayPaymentId = String(req.body?.razorpay_payment_id || "").trim();
+    const razorpaySignature = String(req.body?.razorpay_signature || "").trim();
+
+    if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+      return res.status(400).json({ error: "Razorpay payment verification requires order, payment, and signature values." });
+    }
+
+    const expectedSignature = crypto
+      .createHmac("sha256", RAZORPAY_KEY_SECRET)
+      .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+      .digest("hex");
+
+    if (expectedSignature !== razorpaySignature) {
+      return res.status(400).json({ error: "Razorpay signature verification failed." });
+    }
+
+    return res.json({
+      verified: true,
+      provider: "razorpay",
+      payment: {
+        order_id: razorpayOrderId,
+        payment_id: razorpayPaymentId,
+        signature: razorpaySignature,
+      },
+    });
+  } catch (error) {
+    console.error("Razorpay verification error:", error);
+    return res.status(500).json({ error: error.message || "Could not verify Razorpay payment." });
+  }
 });
 
 app.post("/api/ai/structured", async (req, res) => {

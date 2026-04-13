@@ -1,4 +1,9 @@
 import { authProviderConfig, supabase } from "@/lib/supabase";
+import {
+  getOfflineOwnerKeyFromProfile,
+  readOfflineQueue,
+  writeOfflineQueue,
+} from "@/lib/offlineSync";
 
 const LOCAL_ENTITY_PREFIX = "edutrackx_entity_";
 const LOCAL_PROFILE_KEY = "edutrackx_profile";
@@ -70,6 +75,15 @@ function writeRows(table, rows) {
   writeLocal(tableKey(table), rows);
 }
 
+function upsertRows(rows, nextRow) {
+  const index = rows.findIndex((row) => String(row?.id || "") === String(nextRow?.id || ""));
+  if (index === -1) {
+    return [...rows, nextRow];
+  }
+
+  return rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...nextRow } : row));
+}
+
 function makeId() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -114,13 +128,24 @@ function applySortToQuery(query, sort) {
 }
 
 function shouldFallback(error) {
-  const message = error?.message ?? "";
+  const message = String(error?.message ?? "").toLowerCase();
+  const isNetworkFailure =
+    !message ||
+    message.includes("failed to fetch") ||
+    message.includes("fetch failed") ||
+    message.includes("networkerror") ||
+    message.includes("network request failed") ||
+    message.includes("load failed") ||
+    message.includes("the internet connection appears to be offline") ||
+    (isBrowser && navigator.onLine === false);
+
   return (
+    isNetworkFailure ||
     message.includes("relation") ||
     message.includes("schema cache") ||
     message.includes("row-level security") ||
     message.includes("permission denied") ||
-    message.includes("Invalid API key")
+    message.includes("invalid api key")
   );
 }
 
@@ -137,6 +162,76 @@ async function runWithFallback(runRemote, runLocal) {
 
 function getStoredProfile() {
   return { ...defaultProfile, ...readLocal(LOCAL_PROFILE_KEY, {}) };
+}
+
+function getQueuedMutations() {
+  return readOfflineQueue(getOfflineOwnerKeyFromProfile(getStoredProfile()));
+}
+
+function writeQueuedMutations(queue) {
+  writeOfflineQueue(getOfflineOwnerKeyFromProfile(getStoredProfile()), queue);
+}
+
+function withOfflineMeta(row, mutation) {
+  return {
+    ...row,
+    _offline_pending: true,
+    _offline_operation: mutation?.operation || "pending",
+    _offline_updated_at: mutation?.queued_at || new Date().toISOString(),
+  };
+}
+
+function stripOfflineMeta(row = {}) {
+  const nextRow = { ...row };
+  delete nextRow._offline_pending;
+  delete nextRow._offline_operation;
+  delete nextRow._offline_updated_at;
+  return nextRow;
+}
+
+function queueOfflineMutation(mutation) {
+  const queue = getQueuedMutations();
+  writeQueuedMutations([
+    ...queue,
+    {
+      id: mutation?.id ?? makeId(),
+      queued_at: mutation?.queued_at ?? new Date().toISOString(),
+      ...mutation,
+    },
+  ]);
+}
+
+function removeOfflineMutation(id) {
+  const queue = getQueuedMutations().filter((mutation) => String(mutation?.id || "") !== String(id || ""));
+  writeQueuedMutations(queue);
+}
+
+function applyOfflineMutations(table, rows = []) {
+  const queue = getQueuedMutations().filter((mutation) => String(mutation?.table || "") === String(table || ""));
+  let nextRows = [...rows];
+
+  queue.forEach((mutation) => {
+    if (mutation.operation === "delete") {
+      nextRows = nextRows.filter((row) => String(row?.id || "") !== String(mutation.record_id || ""));
+      return;
+    }
+
+    const queuedRow = withOfflineMeta(stripOfflineMeta(mutation.record || {}), mutation);
+    nextRows = upsertRows(nextRows, queuedRow);
+  });
+
+  return nextRows;
+}
+
+function cacheRemoteRows(table, rows = []) {
+  writeRows(
+    table,
+    rows.map((row) => stripOfflineMeta(row))
+  );
+}
+
+function getCachedRows(table) {
+  return applyOfflineMutations(table, readRows(table));
 }
 
 function getAccessProfile() {
@@ -257,10 +352,74 @@ async function readAllRowsForTable(table) {
 
 async function readSingleRowForTable(table, id) {
   const rows = await runWithFallback(
-    () => readAllRowsForTable(table),
-    () => readRows(table)
+    async () => {
+      await syncQueuedMutations();
+      const remoteRows = await readAllRowsForTable(table);
+      cacheRemoteRows(table, remoteRows);
+      return applyOfflineMutations(table, remoteRows);
+    },
+    () => getCachedRows(table)
   );
   return rows.find((row) => String(row?.id || "") === String(id)) || null;
+}
+
+async function syncQueuedMutations() {
+  if (!isBrowser || navigator.onLine === false) {
+    return { synced: 0, pending: getQueuedMutations().length };
+  }
+
+  let queue = getQueuedMutations();
+  let synced = 0;
+
+  for (const mutation of queue) {
+    try {
+      const table = String(mutation?.table || "");
+      if (!table) {
+        removeOfflineMutation(mutation.id);
+        continue;
+      }
+
+      const cachedRows = readRows(table);
+
+      if (mutation.operation === "create") {
+        const { data, error } = await supabase.from(table).insert(stripOfflineMeta(mutation.record)).select().single();
+        if (error) throw error;
+        cacheRemoteRows(table, upsertRows(cachedRows, data ?? stripOfflineMeta(mutation.record)));
+      } else if (mutation.operation === "update") {
+        const payload = stripOfflineMeta(mutation.record);
+        const { data, error } = await supabase.from(table).update(payload).eq("id", mutation.record_id).select().single();
+        if (error) throw error;
+        cacheRemoteRows(
+          table,
+          upsertRows(
+            cachedRows,
+            data ?? {
+              ...payload,
+              id: mutation.record_id,
+            }
+          )
+        );
+      } else if (mutation.operation === "delete") {
+        const { error } = await supabase.from(table).delete().eq("id", mutation.record_id);
+        if (error) throw error;
+        cacheRemoteRows(
+          table,
+          cachedRows.filter((row) => String(row?.id || "") !== String(mutation.record_id || ""))
+        );
+      }
+
+      removeOfflineMutation(mutation.id);
+      synced += 1;
+    } catch (error) {
+      if (shouldFallback(error)) {
+        break;
+      }
+      throw error;
+    }
+  }
+
+  queue = getQueuedMutations();
+  return { synced, pending: queue.length };
 }
 
 function teacherOwnsSubject(subject, profile) {
@@ -299,8 +458,8 @@ async function assertTeacherCanWriteAttendance(payload, profile) {
   }
 
   const [subjectRows, enrollmentRows] = await Promise.all([
-    runWithFallback(() => readAllRowsForTable("Subject"), () => readRows("Subject")),
-    runWithFallback(() => readAllRowsForTable("Enrollment"), () => readRows("Enrollment")),
+    runWithFallback(() => readAllRowsForTable("Subject"), () => getCachedRows("Subject")),
+    runWithFallback(() => readAllRowsForTable("Enrollment"), () => getCachedRows("Enrollment")),
   ]);
 
   const subject = subjectRows.find((row) => String(row?.id || "") === subjectId);
@@ -340,8 +499,13 @@ async function assertAttendanceRecordIsUnique(payload, existingRecord = null) {
   }
 
   const attendanceRows = await runWithFallback(
-    () => readAllRowsForTable("AttendanceRecord"),
-    () => readRows("AttendanceRecord")
+    async () => {
+      await syncQueuedMutations();
+      const remoteRows = await readAllRowsForTable("AttendanceRecord");
+      cacheRemoteRows("AttendanceRecord", remoteRows);
+      return applyOfflineMutations("AttendanceRecord", remoteRows);
+    },
+    () => getCachedRows("AttendanceRecord")
   );
   const subjectId = String(payload?.subject_id || payload?.subjectId || "");
   const date = String(payload?.date || "").slice(0, 10);
@@ -376,7 +540,7 @@ async function scopeRowsForCurrentUser(table, rows) {
   if (table === "Subject" || table === "Assignment") {
     const enrollmentRows = await runWithFallback(
       () => readAllRowsForTable("Enrollment"),
-      () => readRows("Enrollment")
+      () => getCachedRows("Enrollment")
     );
 
     return applyStudentScope(table, rows, profile, { Enrollment: enrollmentRows });
@@ -393,7 +557,7 @@ async function assertStudentCanAccessRecord(table, id) {
 
   const allRows = await runWithFallback(
     () => readAllRowsForTable(table),
-    () => readRows(table)
+    () => getCachedRows(table)
   );
   const scopedRows = await scopeRowsForCurrentUser(table, allRows);
   const hasAccess = scopedRows.some((row) => String(row?.id || "") === String(id));
@@ -514,7 +678,7 @@ async function resolveStudentLoginEmail(identifier) {
 
   const localTables = ["Enrollment", "AttendanceRecord", "Mark"];
   for (const table of localTables) {
-    const match = readRows(table).find((row) => {
+    const match = getCachedRows(table).find((row) => {
       const rollNumber = lower(row?.roll_number || row?.rollNumber);
       const studentId = lower(row?.student_id || row?.studentId);
       const studentEmail = lower(row?.student_email || row?.studentEmail || row?.email || row?.created_by);
@@ -540,19 +704,22 @@ function createEntityClient(table) {
     async list(sort) {
       return runWithFallback(
         async () => {
+          await syncQueuedMutations();
           let query = supabase.from(table).select("*");
           query = applySortToQuery(query, sort);
           const { data, error } = await query;
           if (error) throw error;
-          return scopeRowsForCurrentUser(table, data ?? []);
+          cacheRemoteRows(table, data ?? []);
+          return scopeRowsForCurrentUser(table, applyOfflineMutations(table, data ?? []));
         },
-        async () => sortRows(await scopeRowsForCurrentUser(table, readRows(table)), sort)
+        async () => sortRows(await scopeRowsForCurrentUser(table, getCachedRows(table)), sort)
       );
     },
 
     async filter(filters = {}, sort) {
       return runWithFallback(
         async () => {
+          await syncQueuedMutations();
           let query = supabase.from(table).select("*");
           Object.entries(filters).forEach(([key, value]) => {
             if (Array.isArray(value)) {
@@ -564,11 +731,12 @@ function createEntityClient(table) {
           query = applySortToQuery(query, sort);
           const { data, error } = await query;
           if (error) throw error;
-          return scopeRowsForCurrentUser(table, data ?? []);
+          const scopedRows = applyOfflineMutations(table, data ?? []).filter((row) => matchesFilters(row, filters));
+          return scopeRowsForCurrentUser(table, scopedRows);
         },
         async () =>
           sortRows(
-            (await scopeRowsForCurrentUser(table, readRows(table))).filter((row) =>
+            (await scopeRowsForCurrentUser(table, getCachedRows(table))).filter((row) =>
               matchesFilters(row, filters)
             ),
             sort
@@ -589,13 +757,21 @@ function createEntityClient(table) {
         async () => {
           const { data, error } = await supabase.from(table).insert(recordPayload).select().single();
           if (error) throw error;
-          return { ...recordPayload, ...data };
+          const nextRecord = { ...recordPayload, ...data };
+          cacheRemoteRows(table, upsertRows(readRows(table), nextRecord));
+          return nextRecord;
         },
         () => {
-          const rows = readRows(table);
-          const record = recordPayload;
-          writeRows(table, [...rows, record]);
-          return record;
+          queueOfflineMutation({
+            table,
+            operation: "create",
+            record_id: recordPayload.id,
+            record: recordPayload,
+          });
+          return withOfflineMeta(recordPayload, {
+            operation: "create",
+            queued_at: new Date().toISOString(),
+          });
         }
       );
     },
@@ -613,16 +789,33 @@ function createEntityClient(table) {
         async () => {
           const { data, error } = await supabase.from(table).insert(recordsPayload).select();
           if (error) throw error;
-          return (data ?? []).map((row, index) => ({
+          const nextRecords = (data ?? []).map((row, index) => ({
             ...recordsPayload[index],
             ...row,
           }));
+          cacheRemoteRows(
+            table,
+            nextRecords.reduce((rows, row) => upsertRows(rows, row), readRows(table))
+          );
+          return nextRecords;
         },
         () => {
-          const rows = readRows(table);
-          const records = recordsPayload;
-          writeRows(table, [...rows, ...records]);
-          return records;
+          const queuedAt = new Date().toISOString();
+          recordsPayload.forEach((record) => {
+            queueOfflineMutation({
+              table,
+              operation: "create",
+              record_id: record.id,
+              record,
+              queued_at: queuedAt,
+            });
+          });
+          return recordsPayload.map((record) =>
+            withOfflineMeta(record, {
+              operation: "create",
+              queued_at: queuedAt,
+            })
+          );
         }
       );
     },
@@ -643,15 +836,26 @@ function createEntityClient(table) {
             .select()
             .single();
           if (error) throw error;
+          cacheRemoteRows(table, upsertRows(readRows(table), data));
           return data;
         },
         () => {
-          const rows = readRows(table);
-          const nextRows = rows.map((row) =>
-            row.id === id ? { ...row, ...payload, updated_date: new Date().toISOString() } : row
-          );
-          writeRows(table, nextRows);
-          return nextRows.find((row) => row.id === id) ?? { id, ...payload };
+          const nextRecord = {
+            ...existingRecord,
+            ...payload,
+            id,
+            updated_date: new Date().toISOString(),
+          };
+          queueOfflineMutation({
+            table,
+            operation: "update",
+            record_id: id,
+            record: nextRecord,
+          });
+          return withOfflineMeta(nextRecord, {
+            operation: "update",
+            queued_at: new Date().toISOString(),
+          });
         }
       );
     },
@@ -672,16 +876,23 @@ function createEntityClient(table) {
             .select()
             .maybeSingle();
           if (error) throw error;
+          cacheRemoteRows(
+            table,
+            readRows(table).filter((row) => String(row?.id || "") !== String(id))
+          );
           return data ?? { id };
         },
         () => {
-          const rows = readRows(table);
-          const removed = rows.find((row) => row.id === id) ?? { id };
-          writeRows(
+          queueOfflineMutation({
             table,
-            rows.filter((row) => row.id !== id)
-          );
-          return removed;
+            operation: "delete",
+            record_id: id,
+            record: { ...existingRecord, id },
+          });
+          return withOfflineMeta({ ...existingRecord, id }, {
+            operation: "delete",
+            queued_at: new Date().toISOString(),
+          });
         }
       );
     },
@@ -698,6 +909,13 @@ function getEntityClient(table) {
 }
 
 export const supabaseApi = {
+  offline: {
+    sync: syncQueuedMutations,
+    getPendingCount() {
+      return getQueuedMutations().length;
+    },
+  },
+
   auth: {
     async me() {
       const {
