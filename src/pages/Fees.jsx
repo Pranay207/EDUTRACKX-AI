@@ -636,9 +636,9 @@ export default function Fees() {
             <p className="text-sm font-semibold text-slate-900">Online Fee Checkout</p>
             <p className="mt-1 text-sm text-slate-500">
               {onlinePaymentsEnabled
-                ? `Offline fee tracking stays active, and Razorpay online checkout is ready through ${razorpayConfig.companyName || "EduTrackX"}. ${razorpayConfig.webhookEnabled ? "Webhook verification is configured for provider callbacks." : "Add RAZORPAY_WEBHOOK_SECRET to verify provider callbacks."}`
+                ? `Online fee payments are available through ${razorpayConfig.companyName || "EduTrackX"}. Offline fee tracking also stays active for school staff.`
                 : role === "admin"
-                  ? "Offline fee tracking is active. Razorpay online checkout will unlock after the server loads RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET."
+                  ? "Offline fee tracking is active. Online checkout is not enabled for this environment yet."
                   : "Offline fee tracking is active. Online checkout is not available yet for this school account."}
             </p>
           </div>

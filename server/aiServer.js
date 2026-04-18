@@ -3,6 +3,13 @@ import crypto from "node:crypto";
 import express from "express";
 import multer from "multer";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  deliverMessage,
+  getIntegrationStatus,
+  normalizeDeviceCaptureEvent,
+  persistAttendanceCaptureEvent,
+  syncErpSis,
+} from "../api/_integrations.js";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -167,6 +174,55 @@ app.get("/api/payments/razorpay/config", (_req, res) => {
     companyName: RAZORPAY_COMPANY_NAME,
     webhookEnabled: isRazorpayWebhookConfigured(),
   });
+});
+
+app.get("/api/integrations/status", (_req, res) => {
+  res.json(getIntegrationStatus());
+});
+
+app.post("/api/integrations/deliver", async (req, res) => {
+  try {
+    const result = await deliverMessage({
+      channel: req.body?.channel,
+      to: req.body?.to,
+      title: req.body?.title,
+      message: req.body?.message,
+      html: req.body?.html,
+    });
+
+    return res.json({
+      delivered: result.status === "sent" || result.status === "queued" || result.status === "accepted",
+      ...result,
+    });
+  } catch (error) {
+    console.error("Integration delivery error:", error);
+    return res.status(500).json({ error: error.message || "Could not deliver integration message." });
+  }
+});
+
+app.post("/api/integrations/erp-sync", async (req, res) => {
+  try {
+    const result = await syncErpSis({ payload: req.body?.payload });
+    return res.json(result);
+  } catch (error) {
+    console.error("ERP/SIS sync error:", error);
+    return res.status(500).json({ error: error.message || "Could not sync ERP/SIS data." });
+  }
+});
+
+app.post("/api/integrations/attendance-capture", async (req, res) => {
+  try {
+    const event = normalizeDeviceCaptureEvent(req.body || {});
+    const persistence = await persistAttendanceCaptureEvent(event);
+    return res.json({
+      accepted: true,
+      event,
+      ...persistence,
+    });
+  } catch (error) {
+    console.error("Device attendance capture error:", error);
+    return res.status(400).json({ error: error.message || "Could not accept attendance capture event." });
+  }
 });
 
 app.post("/api/payments/razorpay/order", async (req, res) => {

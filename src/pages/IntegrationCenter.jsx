@@ -14,7 +14,7 @@ import {
   UserRoundCheck,
   Wifi,
 } from "lucide-react";
-import { entities, storage } from "@/api";
+import { entities, integrations, storage } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { useAcademicEntities, buildClassSectionOverview, filterTeacherSubjects, normalizeId } from "@/lib/portalData";
 import { getUpcomingExamAssignments } from "@/lib/academicIntelligence";
@@ -91,6 +91,13 @@ const STATUS_STYLES = {
   planned: "bg-amber-100 text-amber-700",
   active: "bg-emerald-100 text-emerald-700",
   blocked: "bg-red-100 text-red-700",
+  queued: "bg-blue-100 text-blue-700",
+  scheduled: "bg-indigo-100 text-indigo-700",
+  processing: "bg-sky-100 text-sky-700",
+  sent: "bg-emerald-100 text-emerald-700",
+  delivered: "bg-emerald-100 text-emerald-700",
+  failed: "bg-red-100 text-red-700",
+  partial_failed: "bg-orange-100 text-orange-700",
 };
 
 function formatStatusLabel(status) {
@@ -115,6 +122,241 @@ function estimateAudienceSize({ audience, className, sectionName, classSections,
   }
 
   return enrollmentCount;
+}
+
+function lower(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function firstValue(record = {}, fields = []) {
+  for (const field of fields) {
+    const value = String(record?.[field] || "").trim();
+    if (value) {
+      return value;
+    }
+  }
+
+  return "";
+}
+
+function uniqueBy(values = [], getKey) {
+  const seen = new Set();
+  return values.filter((value) => {
+    const key = getKey(value);
+    if (!key || seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function getSubjectForEnrollment(enrollment, subjectMap) {
+  return subjectMap.get(normalizeId(enrollment.subject_id || enrollment.subjectId)) || {};
+}
+
+function getEnrollmentClassName(enrollment, subjectMap) {
+  const subject = getSubjectForEnrollment(enrollment, subjectMap);
+  return enrollment.class_name || enrollment.className || subject.class_name || subject.className || "";
+}
+
+function getEnrollmentSectionName(enrollment, subjectMap) {
+  const subject = getSubjectForEnrollment(enrollment, subjectMap);
+  return enrollment.section_name || enrollment.sectionName || subject.section_name || subject.sectionName || "";
+}
+
+function enrollmentMatchesScope(enrollment, subjectMap, className, sectionName) {
+  const resolvedClass = getEnrollmentClassName(enrollment, subjectMap);
+  const resolvedSection = getEnrollmentSectionName(enrollment, subjectMap);
+  return (!className || resolvedClass === className) && (!sectionName || resolvedSection === sectionName);
+}
+
+function getDeliveryTargetForEnrollment(enrollment, channel, audience) {
+  const parentPhone = firstValue(enrollment, [
+    "parent_phone",
+    "parentPhone",
+    "parent_mobile",
+    "parentMobile",
+    "guardian_phone",
+    "guardianPhone",
+  ]);
+  const studentPhone = firstValue(enrollment, ["student_phone", "studentPhone", "phone", "phone_number", "mobile", "contact"]);
+  const parentEmail = firstValue(enrollment, ["parent_email", "parentEmail", "guardian_email", "guardianEmail"]);
+  const studentEmail = firstValue(enrollment, ["student_email", "studentEmail", "created_by", "email"]);
+  const studentName = firstValue(enrollment, ["student_name", "studentName", "full_name", "name"]) || studentEmail.split("@")[0];
+  const sendToParent = audience === "parents" || (audience === "class_section" && Boolean(parentPhone || parentEmail));
+
+  if (channel === "email") {
+    return {
+      to: sendToParent ? parentEmail : studentEmail,
+      target_email: sendToParent ? parentEmail : studentEmail,
+      parent_email: parentEmail,
+      student_email: studentEmail,
+      student_name: studentName,
+    };
+  }
+
+  if (channel === "whatsapp" || channel === "sms") {
+    return {
+      to: sendToParent ? parentPhone : studentPhone,
+      target_phone: sendToParent ? parentPhone : studentPhone,
+      parent_phone: parentPhone,
+      parent_email: parentEmail,
+      student_email: studentEmail,
+      student_name: studentName,
+    };
+  }
+
+  return {
+    to: "",
+    student_email: studentEmail,
+    parent_email: parentEmail,
+    student_name: studentName,
+  };
+}
+
+function getDeliveryTargetForTeacher(subject, channel) {
+  const teacherEmail = firstValue(subject, ["teacher_email", "teacherEmail", "email", "created_by"]);
+  const teacherPhone = firstValue(subject, ["teacher_phone", "teacherPhone", "phone", "phone_number", "mobile"]);
+  const teacherName = firstValue(subject, ["teacher", "teacher_name", "teacherName", "name"]) || teacherEmail.split("@")[0];
+
+  return {
+    to: channel === "email" ? teacherEmail : teacherPhone,
+    target_email: teacherEmail,
+    target_phone: teacherPhone,
+    teacher_name: teacherName,
+  };
+}
+
+function buildDeliveryRecipients({ audience, channel, className, sectionName, enrollments, subjects }) {
+  const normalizedChannel = String(channel || "in_app").toLowerCase();
+  if (normalizedChannel === "in_app") {
+    return [];
+  }
+
+  const subjectMap = new Map(subjects.map((subject) => [normalizeId(subject.id), subject]));
+
+  if (audience === "teachers") {
+    return uniqueBy(
+      subjects
+        .map((subject) => getDeliveryTargetForTeacher(subject, normalizedChannel))
+        .filter((recipient) => recipient.to),
+      (recipient) => lower(recipient.to)
+    );
+  }
+
+  const scopedRows = enrollments.filter(
+    (enrollment) =>
+      String(enrollment.status || "").toLowerCase() !== "dropped" &&
+      enrollmentMatchesScope(enrollment, subjectMap, className, sectionName)
+  );
+  const targetAudience = audience === "all" ? "students" : audience;
+
+  return uniqueBy(
+    scopedRows
+      .map((enrollment) => getDeliveryTargetForEnrollment(enrollment, normalizedChannel, targetAudience))
+      .filter((recipient) => recipient.to),
+    (recipient) => lower(recipient.to)
+  );
+}
+
+async function createDeliveryLogs({ recipients, results, fallbackStatus, logBase }) {
+  if (!recipients.length) {
+    await entities.NotificationDeliveryLog.create({
+      ...logBase,
+      estimated_recipients: 0,
+      delivery_status: fallbackStatus || "failed",
+      error_message: "No reachable recipient contact was found for this channel.",
+    });
+    return {
+      sentCount: 0,
+      failedCount: 1,
+      status: "failed",
+    };
+  }
+
+  let sentCount = 0;
+  let failedCount = 0;
+
+  await Promise.all(
+    results.map(async (result, index) => {
+      const recipient = recipients[index];
+      const fulfilled = result.status === "fulfilled";
+      const value = fulfilled ? result.value : {};
+      const deliveryStatus = fulfilled ? value.status || "sent" : "failed";
+
+      if (deliveryStatus === "failed") {
+        failedCount += 1;
+      } else {
+        sentCount += 1;
+      }
+
+      await entities.NotificationDeliveryLog.create({
+        ...logBase,
+        estimated_recipients: 1,
+        delivery_status: deliveryStatus,
+        target_email: recipient.target_email || "",
+        target_phone: recipient.target_phone || "",
+        student_email: recipient.student_email || "",
+        parent_email: recipient.parent_email || "",
+        provider: value.provider || "",
+        provider_message_id: value.messageId || "",
+        error_message: fulfilled ? "" : result.reason?.message || "Delivery failed.",
+      });
+    })
+  );
+
+  return {
+    sentCount,
+    failedCount,
+    status: failedCount > 0 && sentCount > 0 ? "partial_failed" : failedCount > 0 ? "failed" : "sent",
+  };
+}
+
+async function deliverExternalRecipients({ payload, recipients, logBase }) {
+  if (payload.scheduled_for) {
+    await entities.NotificationDeliveryLog.create({
+      ...logBase,
+      estimated_recipients: recipients.length || payload.estimated_recipients || 0,
+      delivery_status: "scheduled",
+    });
+    return {
+      sentCount: 0,
+      failedCount: 0,
+      status: "scheduled",
+    };
+  }
+
+  if (payload.channel === "in_app") {
+    await entities.NotificationDeliveryLog.create({
+      ...logBase,
+      estimated_recipients: payload.estimated_recipients || 0,
+      delivery_status: "queued",
+    });
+    return {
+      sentCount: 0,
+      failedCount: 0,
+      status: "queued",
+    };
+  }
+
+  const results = await Promise.allSettled(
+    recipients.map((recipient) =>
+      integrations.deliverMessage({
+        channel: payload.channel,
+        to: recipient.to,
+        title: payload.title,
+        message: payload.message || payload.body,
+      })
+    )
+  );
+
+  return createDeliveryLogs({
+    recipients,
+    results,
+    fallbackStatus: "failed",
+    logBase,
+  });
 }
 
 export default function IntegrationCenter() {
@@ -179,19 +421,40 @@ export default function IntegrationCenter() {
     initialData: [],
   });
 
+  const { data: providerStatus = {} } = useQuery({
+    queryKey: ["integration-provider-status"],
+    queryFn: () => integrations.getIntegrationStatus(),
+    retry: false,
+    staleTime: 60 * 1000,
+    initialData: {},
+  });
+
   const configMap = useMemo(
     () => new Map(integrationConfigs.map((config) => [String(config.integration_key || ""), config])),
     [integrationConfigs]
   );
+  const providerMap = {
+    erp_sis: providerStatus.erpSis,
+    whatsapp: providerStatus.whatsapp,
+    cloud_storage: { enabled: true, configured: true, provider: "supabase_storage" },
+    google_login: {
+      enabled: String(import.meta.env.VITE_ENABLE_GOOGLE_AUTH || "false").toLowerCase() === "true",
+      configured: String(import.meta.env.VITE_ENABLE_GOOGLE_AUTH || "false").toLowerCase() === "true",
+      provider: "supabase_google_oauth",
+    },
+    attendance_capture: providerStatus.biometric,
+  };
 
   const integrationCards = INTEGRATION_BLUEPRINT.map((item) => {
     const config = configMap.get(item.key);
+    const provider = providerMap[item.key] || {};
     return {
       ...item,
       id: config?.id || null,
       status: config?.status || "planned",
       notes: config?.notes || "",
       owner: config?.owner || "Operations",
+      provider,
     };
   });
 
@@ -229,15 +492,31 @@ export default function IntegrationCenter() {
         created_by: payload.created_by,
       });
 
-      await entities.NotificationDeliveryLog.create({
-        source_type: "campaign",
-        source_id: campaign.id,
-        notification_id: notification.id,
-        channel: payload.channel,
+      const recipients = buildDeliveryRecipients({
         audience: payload.audience,
-        estimated_recipients: payload.estimated_recipients,
-        delivery_status: payload.scheduled_for ? "scheduled" : "queued",
-        created_by: payload.created_by,
+        channel: payload.channel,
+        className: payload.class_name,
+        sectionName: payload.section_name,
+        enrollments: scopedEnrollments,
+        subjects: teacherScopedSubjects,
+      });
+      const deliverySummary = await deliverExternalRecipients({
+        payload,
+        recipients,
+        logBase: {
+          source_type: "campaign",
+          source_id: campaign.id,
+          notification_id: notification.id,
+          channel: payload.channel,
+          audience: payload.audience,
+          created_by: payload.created_by,
+        },
+      });
+
+      await entities.CommunicationCampaign.update(campaign.id, {
+        delivery_status: deliverySummary.status,
+        delivered_count: deliverySummary.sentCount,
+        failed_count: deliverySummary.failedCount,
       });
 
       return campaign;
@@ -266,15 +545,36 @@ export default function IntegrationCenter() {
         created_by: payload.created_by,
       });
 
-      await entities.NotificationDeliveryLog.create({
-        source_type: "announcement",
-        source_id: announcement.id,
-        notification_id: notification.id,
-        channel: payload.channel,
+      const recipients = buildDeliveryRecipients({
         audience: "all",
-        estimated_recipients: scopedEnrollments.length,
-        delivery_status: "queued",
-        created_by: payload.created_by,
+        channel: payload.channel,
+        className: "",
+        sectionName: "",
+        enrollments: scopedEnrollments,
+        subjects: teacherScopedSubjects,
+      });
+      const deliverySummary = await deliverExternalRecipients({
+        payload: {
+          ...payload,
+          message: payload.body,
+          audience: "all",
+          estimated_recipients: scopedEnrollments.length,
+        },
+        recipients,
+        logBase: {
+          source_type: "announcement",
+          source_id: announcement.id,
+          notification_id: notification.id,
+          channel: payload.channel,
+          audience: "all",
+          created_by: payload.created_by,
+        },
+      });
+
+      await entities.SystemAnnouncement.update(announcement.id, {
+        delivery_status: deliverySummary.status,
+        delivered_count: deliverySummary.sentCount,
+        failed_count: deliverySummary.failedCount,
       });
 
       return announcement;
@@ -304,7 +604,15 @@ export default function IntegrationCenter() {
               },
               scopedEnrollments
             );
-            jobs.push({ assignment, studentEmail, parentEmail });
+            const parentPhone = firstValue(enrollment, [
+              "parent_phone",
+              "parentPhone",
+              "parent_mobile",
+              "parentMobile",
+              "guardian_phone",
+              "guardianPhone",
+            ]);
+            jobs.push({ assignment, studentEmail, parentEmail, parentPhone });
           });
       });
 
@@ -348,18 +656,32 @@ export default function IntegrationCenter() {
             student_email: job.studentEmail,
           });
 
-          if (job.parentEmail) {
-            const parentNotification = await entities.SystemNotification.create({
-              title,
-              message,
-              target_email: job.parentEmail,
-              channel: "in_app",
-              audience: "parents",
-              status: "published",
-              created_by: user?.email || "",
-              assignment_id: job.assignment.id,
-              subject_id: job.assignment.subject_id,
-            });
+          if (job.parentEmail || job.parentPhone) {
+            const parentNotification = job.parentEmail
+              ? await entities.SystemNotification.create({
+                  title,
+                  message,
+                  target_email: job.parentEmail,
+                  channel: "in_app",
+                  audience: "parents",
+                  status: "published",
+                  created_by: user?.email || "",
+                  assignment_id: job.assignment.id,
+                  subject_id: job.assignment.subject_id,
+                })
+              : studentNotification;
+            const whatsappResult = job.parentPhone
+              ? await Promise.allSettled([
+                  integrations.deliverMessage({
+                    channel: "whatsapp",
+                    to: job.parentPhone,
+                    title,
+                    message,
+                  }),
+                ])
+              : [];
+            const whatsappStatus =
+              whatsappResult[0]?.status === "fulfilled" ? whatsappResult[0].value?.status || "sent" : job.parentPhone ? "failed" : "queued";
 
             await Promise.all([
               entities.ParentCommunicationLog.create({
@@ -378,10 +700,14 @@ export default function IntegrationCenter() {
                 channel: "whatsapp",
                 audience: "parents",
                 estimated_recipients: 1,
-                delivery_status: "queued",
+                delivery_status: whatsappStatus,
                 created_by: user?.email || "",
                 student_email: job.studentEmail,
                 parent_email: job.parentEmail,
+                target_phone: job.parentPhone,
+                provider: whatsappResult[0]?.status === "fulfilled" ? whatsappResult[0].value?.provider || "" : "",
+                provider_message_id: whatsappResult[0]?.status === "fulfilled" ? whatsappResult[0].value?.messageId || "" : "",
+                error_message: whatsappResult[0]?.status === "rejected" ? whatsappResult[0].reason?.message || "WhatsApp delivery failed." : "",
               }),
             ]);
           }
@@ -398,15 +724,22 @@ export default function IntegrationCenter() {
   });
 
   const erpSyncMutation = useMutation({
-    mutationFn: async () => {
-      const parsed = JSON.parse(erpImportText || "{}");
-      const studentsPayload = Array.isArray(parsed.students) ? parsed.students : [];
-      const subjectsPayload = Array.isArray(parsed.subjects) ? parsed.subjects : [];
+    mutationFn: async ({ mode = "manual" } = {}) => {
+      const parsed = mode === "live" ? null : JSON.parse(erpImportText || "{}");
+      const syncResult =
+        mode === "live"
+          ? await integrations.syncErpSis()
+          : await integrations.syncErpSis({
+              payload: parsed,
+            });
+      const studentsPayload = Array.isArray(syncResult.students) ? syncResult.students : [];
+      const subjectsPayload = Array.isArray(syncResult.subjects) ? syncResult.subjects : [];
 
       await entities.IntegrationSyncJob.create({
         integration_type: "erp_sis",
         created_by: user?.email || "",
-        status: "staged",
+        status: mode === "live" ? "synced" : "staged",
+        source: syncResult.source || mode,
         student_count: studentsPayload.length,
         subject_count: subjectsPayload.length,
         payload_snapshot: JSON.stringify({
@@ -415,10 +748,14 @@ export default function IntegrationCenter() {
         }),
       });
 
-      return { studentCount: studentsPayload.length, subjectCount: subjectsPayload.length };
+      return { ...syncResult, mode, studentCount: studentsPayload.length, subjectCount: subjectsPayload.length };
     },
     onSuccess: (result) => {
-      setErpImportMessage(`ERP/SIS sync staged with ${result.studentCount} students and ${result.subjectCount} subjects.`);
+      setErpImportMessage(
+        result.mode === "live"
+          ? `Live ERP/SIS sync completed with ${result.studentCount} students and ${result.subjectCount} subjects.`
+          : `ERP/SIS sync staged with ${result.studentCount} students and ${result.subjectCount} subjects.`
+      );
       setErpImportText("");
     },
     onError: (error) => {
@@ -499,6 +836,19 @@ export default function IntegrationCenter() {
         </AlertDescription>
       </Alert>
 
+      <Alert className="border-emerald-200 bg-emerald-50">
+        <Fingerprint className="h-4 w-4 text-emerald-700" />
+        <AlertTitle className="flex items-center gap-2">
+          Trusted Attendance Gateway
+          <Badge className={providerStatus.biometric?.enabled ? STATUS_STYLES.active : "bg-slate-100 text-slate-600"}>
+            {providerStatus.biometric?.enabled ? "Device Ready" : "Device Setup"}
+          </Badge>
+        </AlertTitle>
+        <AlertDescription>
+          QR or biometric devices can post verified capture events to /api/integrations/attendance-capture. The server validates the shared device secret, checks active enrollment, and saves or updates the attendance record when server database access is configured.
+        </AlertDescription>
+      </Alert>
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
@@ -557,7 +907,12 @@ export default function IntegrationCenter() {
                         <p className="mt-1 text-sm text-slate-600">{item.summary}</p>
                       </div>
                     </div>
-                    <Badge className={STATUS_STYLES[item.status] || STATUS_STYLES.planned}>{formatStatusLabel(item.status)}</Badge>
+                    <div className="flex flex-col items-end gap-2">
+                      <Badge className={STATUS_STYLES[item.status] || STATUS_STYLES.planned}>{formatStatusLabel(item.status)}</Badge>
+                      <Badge className={item.provider?.enabled ? STATUS_STYLES.active : "bg-slate-100 text-slate-600"}>
+                        {item.provider?.enabled ? "Provider Ready" : "Needs Setup"}
+                      </Badge>
+                    </div>
                   </div>
                   <p className="mt-3 text-sm text-slate-500">{item.communicationDependency}</p>
                   <div className="mt-4 flex flex-wrap gap-2">
@@ -593,12 +948,13 @@ export default function IntegrationCenter() {
           </CardHeader>
           <CardContent className="space-y-3">
             {[
-              ["WhatsApp", "Parent alerts, daily absence, urgent notices", MessageSquareShare, "bg-emerald-100 text-emerald-700"],
-              ["Email", "Formal reports, notices, circulars, receipts", Mail, "bg-blue-100 text-blue-700"],
-              ["SMS", "Backup urgent alerts for critical communication", Smartphone, "bg-amber-100 text-amber-700"],
-              ["In-app", "Dashboards, announcements, reminders, status", BellRing, "bg-violet-100 text-violet-700"],
-            ].map(([title, detail, Icon, tone]) => (
-              <div key={title} className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
+              ["WhatsApp", "Parent alerts, daily absence, urgent notices", MessageSquareShare, "bg-emerald-100 text-emerald-700", providerStatus.whatsapp?.enabled],
+              ["Email", "Formal reports, notices, circulars, receipts", Mail, "bg-blue-100 text-blue-700", providerStatus.email?.enabled],
+              ["SMS", "Backup urgent alerts for critical communication", Smartphone, "bg-amber-100 text-amber-700", providerStatus.sms?.enabled],
+              ["In-app", "Dashboards, announcements, reminders, status", BellRing, "bg-violet-100 text-violet-700", true],
+            ].map(([title, detail, Icon, tone, ready]) => (
+              <div key={title} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center gap-3">
                 <div className={`rounded-xl p-3 ${tone}`}>
                   <Icon className="h-4 w-4" />
                 </div>
@@ -606,6 +962,10 @@ export default function IntegrationCenter() {
                   <p className="font-semibold text-slate-900">{title}</p>
                   <p className="text-sm text-slate-500">{detail}</p>
                 </div>
+                </div>
+                <Badge className={ready ? STATUS_STYLES.active : "bg-slate-100 text-slate-600"}>
+                  {ready ? "Ready" : "Setup"}
+                </Badge>
               </div>
             ))}
           </CardContent>
@@ -856,7 +1216,7 @@ export default function IntegrationCenter() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-slate-600">
-              Paste a JSON payload with `students` and `subjects` arrays to stage an ERP/SIS sync job for validation and rollout planning.
+              Paste a JSON payload with students and subjects, or run a live ERP/SIS pull when your school system API is connected.
             </p>
             <Textarea
               rows={8}
@@ -864,9 +1224,24 @@ export default function IntegrationCenter() {
               onChange={(event) => setErpImportText(event.target.value)}
               placeholder='{"students":[{"student_email":"student@example.com","class_name":"Grade 10","section_name":"A","parent_email":"parent@example.com"}],"subjects":[{"name":"Mathematics","code":"MATH-10","class_name":"Grade 10","section_name":"A"}]}'
             />
-            <Button onClick={() => erpSyncMutation.mutate()} disabled={!erpImportText.trim() || erpSyncMutation.isPending}>
-              {erpSyncMutation.isPending ? "Staging..." : "Stage ERP/SIS Sync"}
-            </Button>
+            <div className="flex flex-wrap gap-3">
+              <Button
+                onClick={() => erpSyncMutation.mutate({ mode: "manual" })}
+                disabled={!erpImportText.trim() || erpSyncMutation.isPending}
+              >
+                {erpSyncMutation.isPending ? "Staging..." : "Stage Pasted Sync"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => erpSyncMutation.mutate({ mode: "live" })}
+                disabled={!providerStatus.erpSis?.enabled || erpSyncMutation.isPending}
+              >
+                Run Live ERP/SIS Sync
+              </Button>
+            </div>
+            {!providerStatus.erpSis?.enabled ? (
+              <p className="text-sm text-slate-500">Live ERP/SIS sync will unlock after the school API connection is configured.</p>
+            ) : null}
             {erpImportMessage ? <p className="text-sm text-slate-500">{erpImportMessage}</p> : null}
           </CardContent>
         </Card>
