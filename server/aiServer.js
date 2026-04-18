@@ -17,8 +17,16 @@ const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "";
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "";
 const RAZORPAY_COMPANY_NAME = process.env.RAZORPAY_COMPANY_NAME || "EduTrackX";
+const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || "";
 
-app.use(express.json({ limit: "5mb" }));
+app.use(
+  express.json({
+    limit: "5mb",
+    verify: (req, _res, buffer) => {
+      req.rawBody = buffer;
+    },
+  })
+);
 
 function buildSchemaInstruction(schema) {
   return `Return only valid JSON that matches this schema exactly:\n${JSON.stringify(schema, null, 2)}`;
@@ -90,6 +98,10 @@ function isRazorpayConfigured() {
   return Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
 }
 
+function isRazorpayWebhookConfigured() {
+  return Boolean(RAZORPAY_WEBHOOK_SECRET);
+}
+
 function buildRazorpayAuthHeader() {
   const encoded = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64");
   return `Basic ${encoded}`;
@@ -110,6 +122,39 @@ async function parseProviderResponse(response) {
   return payload;
 }
 
+async function getRazorpayResource(path) {
+  const response = await fetch(`https://api.razorpay.com/v1${path}`, {
+    method: "GET",
+    headers: {
+      Authorization: buildRazorpayAuthHeader(),
+      "Content-Type": "application/json",
+    },
+  });
+
+  return parseProviderResponse(response);
+}
+
+function verifyRazorpayWebhookSignature(rawBody, signature) {
+  if (!RAZORPAY_WEBHOOK_SECRET) {
+    throw new Error("Razorpay webhook secret is not configured.");
+  }
+
+  if (!rawBody || !signature) {
+    return false;
+  }
+
+  const expectedSignature = crypto
+    .createHmac("sha256", RAZORPAY_WEBHOOK_SECRET)
+    .update(rawBody)
+    .digest("hex");
+
+  if (expectedSignature.length !== signature.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(Buffer.from(expectedSignature), Buffer.from(signature));
+}
+
 app.get("/api/ai/health", (_req, res) => {
   res.json({ ok: true });
 });
@@ -120,6 +165,7 @@ app.get("/api/payments/razorpay/config", (_req, res) => {
     keyId: isRazorpayConfigured() ? RAZORPAY_KEY_ID : "",
     provider: "razorpay",
     companyName: RAZORPAY_COMPANY_NAME,
+    webhookEnabled: isRazorpayWebhookConfigured(),
   });
 });
 
@@ -191,6 +237,19 @@ app.post("/api/payments/razorpay/verify", async (req, res) => {
       return res.status(400).json({ error: "Razorpay signature verification failed." });
     }
 
+    const payment = await getRazorpayResource(`/payments/${razorpayPaymentId}`);
+
+    if (payment.order_id !== razorpayOrderId) {
+      return res.status(400).json({ error: "Razorpay payment does not belong to the verified order." });
+    }
+
+    if (!(payment.captured || payment.status === "captured")) {
+      return res.status(409).json({
+        error: "Razorpay payment is verified but not captured yet. Check payment capture settings or wait for webhook confirmation.",
+        paymentStatus: payment.status,
+      });
+    }
+
     return res.json({
       verified: true,
       provider: "razorpay",
@@ -198,11 +257,63 @@ app.post("/api/payments/razorpay/verify", async (req, res) => {
         order_id: razorpayOrderId,
         payment_id: razorpayPaymentId,
         signature: razorpaySignature,
+        amount: payment.amount,
+        currency: payment.currency,
+        method: payment.method,
+        status: payment.status,
+        captured: Boolean(payment.captured),
+        email: payment.email || "",
+        contact: payment.contact || "",
       },
     });
   } catch (error) {
     console.error("Razorpay verification error:", error);
     return res.status(500).json({ error: error.message || "Could not verify Razorpay payment." });
+  }
+});
+
+app.post("/api/payments/razorpay/webhook", (req, res) => {
+  try {
+    if (!isRazorpayWebhookConfigured()) {
+      return res.status(503).json({
+        error: "Razorpay webhook secret is not configured. Add RAZORPAY_WEBHOOK_SECRET to enable webhook verification.",
+      });
+    }
+
+    const signature = req.get("x-razorpay-signature") || "";
+    const verified = verifyRazorpayWebhookSignature(req.rawBody, signature);
+
+    if (!verified) {
+      return res.status(400).json({ error: "Razorpay webhook signature verification failed." });
+    }
+
+    const eventName = String(req.body?.event || "");
+    const payment = req.body?.payload?.payment?.entity || null;
+    const order = req.body?.payload?.order?.entity || null;
+    const orderId = payment?.order_id || order?.id || "";
+    const invoiceId = payment?.notes?.invoice_id || order?.notes?.invoice_id || "";
+
+    console.info("Razorpay webhook verified", {
+      event: eventName,
+      order_id: orderId,
+      payment_id: payment?.id || "",
+      invoice_id: invoiceId,
+      status: payment?.status || order?.status || "",
+    });
+
+    // In a production database-backed setup, persist this event and reconcile the matching invoice here.
+    return res.json({
+      received: true,
+      verified: true,
+      provider: "razorpay",
+      event: eventName,
+      order_id: orderId,
+      payment_id: payment?.id || "",
+      invoice_id: invoiceId,
+    });
+  } catch (error) {
+    console.error("Razorpay webhook error:", error);
+    return res.status(500).json({ error: error.message || "Could not process Razorpay webhook." });
   }
 });
 

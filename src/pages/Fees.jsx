@@ -264,10 +264,10 @@ export default function Fees() {
     initialData: [],
   });
 
-  const { data: razorpayConfig = { enabled: false, keyId: "", companyName: "EduTrackX" } } = useQuery({
+  const { data: razorpayConfig = { enabled: false, keyId: "", companyName: "EduTrackX", webhookEnabled: false } } = useQuery({
     queryKey: ["razorpay-config"],
     queryFn: payments.getRazorpayConfig,
-    initialData: { enabled: false, keyId: "", companyName: "EduTrackX" },
+    initialData: { enabled: false, keyId: "", companyName: "EduTrackX", webhookEnabled: false },
     retry: false,
   });
 
@@ -636,15 +636,25 @@ export default function Fees() {
             <p className="text-sm font-semibold text-slate-900">Online Fee Checkout</p>
             <p className="mt-1 text-sm text-slate-500">
               {onlinePaymentsEnabled
-                ? `Razorpay is ready. Students and parents can pay invoice balances online through ${razorpayConfig.companyName || "EduTrackX"}.`
+                ? `Offline fee tracking stays active, and Razorpay online checkout is ready through ${razorpayConfig.companyName || "EduTrackX"}. ${razorpayConfig.webhookEnabled ? "Webhook verification is configured for provider callbacks." : "Add RAZORPAY_WEBHOOK_SECRET to verify provider callbacks."}`
                 : role === "admin"
-                  ? "Razorpay-ready flow is built, but the server still needs RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET before online checkout can go live."
-                  : "Online checkout is not available yet for this school account. Offline fee tracking still works normally."}
+                  ? "Offline fee tracking is active. Razorpay online checkout will unlock after the server loads RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET."
+                  : "Offline fee tracking is active. Online checkout is not available yet for this school account."}
             </p>
           </div>
-          <Badge className={onlinePaymentsEnabled ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
-            {onlinePaymentsEnabled ? "Razorpay Enabled" : "Offline Only"}
-          </Badge>
+          <div className="flex flex-wrap gap-2">
+            <Badge className="bg-slate-100 text-slate-700">
+              Offline Tracking Active
+            </Badge>
+            <Badge className={onlinePaymentsEnabled ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}>
+              {onlinePaymentsEnabled ? "Razorpay Enabled" : "Razorpay Setup Required"}
+            </Badge>
+            {onlinePaymentsEnabled ? (
+              <Badge className={razorpayConfig.webhookEnabled ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"}>
+                {razorpayConfig.webhookEnabled ? "Webhook Ready" : "Webhook Pending"}
+              </Badge>
+            ) : null}
+          </div>
         </CardContent>
       </Card>
 
