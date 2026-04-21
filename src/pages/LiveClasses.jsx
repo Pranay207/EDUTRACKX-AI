@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { buildParentChildSnapshot, normalizeRole, useAcademicEntities } from "@/lib/portalData";
+import { getVisibleNotifications } from "@/lib/communication";
 import { joinLiveClass } from "@/lib/liveClassActions";
 import { buildVirtualClassroomUrl } from "@/lib/liveClasses";
 import {
@@ -63,12 +64,24 @@ export default function LiveClasses() {
     queryKey: ["live-classes"],
     queryFn: () => entities.LiveClass.list("-created_date"),
     initialData: [],
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: true,
   });
 
   const { data: classAttendance = [] } = useQuery({
     queryKey: ["class-attendance"],
     queryFn: () => entities.ClassAttendance.list("-created_date"),
     initialData: [],
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: true,
+  });
+
+  const { data: notifications = [] } = useQuery({
+    queryKey: ["system-notifications"],
+    queryFn: () => entities.SystemNotification.list("-created_date"),
+    initialData: [],
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: true,
   });
 
   useEffect(() => {
@@ -77,17 +90,37 @@ export default function LiveClasses() {
   }, []);
 
   const scopedLiveClasses = useMemo(
-    () =>
-      sortLiveClassesByStart(
-        filterLiveClassesForRole({
-          liveClasses,
-          role,
-          user,
-          subjects,
-          enrollments,
-        })
-      ),
-    [liveClasses, role, user, subjects, enrollments]
+    () => {
+      const filteredClasses = filterLiveClassesForRole({
+        liveClasses,
+        role,
+        user,
+        subjects,
+        enrollments,
+      });
+
+      const visibleNotifications = getVisibleNotifications({ notifications, user, enrollments, subjects });
+      const visibleLiveClassIds = new Set(
+        visibleNotifications.map((notification) => String(notification.live_class_id || "").trim()).filter(Boolean)
+      );
+
+      const notificationDrivenClasses = liveClasses.filter((liveClass) =>
+        visibleLiveClassIds.has(String(liveClass.id || "").trim())
+      );
+
+      const uniqueClasses = new Map();
+      [...filteredClasses, ...notificationDrivenClasses].forEach((liveClass) => {
+        const key = String(liveClass.id || "").trim();
+        if (!key || uniqueClasses.has(key)) {
+          return;
+        }
+
+        uniqueClasses.set(key, liveClass);
+      });
+
+      return sortLiveClassesByStart([...uniqueClasses.values()]);
+    },
+    [liveClasses, notifications, role, user, subjects, enrollments]
   );
 
   const nextClass = useMemo(() => getUpcomingLiveClass(scopedLiveClasses, now), [scopedLiveClasses, now]);
@@ -219,7 +252,7 @@ export default function LiveClasses() {
                     <Button asChild variant="outline">
                       <Link to={buildVirtualClassroomUrl(liveClass)}>
                         <Video className="mr-2 h-4 w-4" />
-                        Open Classroom
+                        Join Class
                       </Link>
                     </Button>
 
@@ -246,7 +279,10 @@ export default function LiveClasses() {
         ) : (
           <Card className="border-dashed border-slate-300 bg-white/80 p-12 text-center">
             <CardTitle className="mb-3 text-2xl">No online classes yet</CardTitle>
-            <p className="text-slate-600">Scheduled online classes will appear here with countdowns and join actions.</p>
+            <p className="text-slate-600">
+              Scheduled online classes will appear here with countdowns and join actions. If your teacher just created one,
+              check Notifications or refresh the page in a moment.
+            </p>
           </Card>
         )}
       </div>

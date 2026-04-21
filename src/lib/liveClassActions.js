@@ -69,14 +69,34 @@ function buildRecordingMessage(liveClass = {}) {
   return `Recording available for ${liveClass.subject_name || "class"}: ${liveClass.topic || "Online session"}. Open Study Materials or the Virtual Classroom to review it.`;
 }
 
-export async function notifyEnrolledStudentsAboutClass({ liveClass, enrollments = [], createdBy = "" }) {
-  const students = getEnrolledStudentsForLiveClass(liveClass, enrollments).filter((student) => student.email);
+function hasClassSectionScope(liveClass = {}) {
+  return Boolean(String(liveClass.class_name || "").trim() || String(liveClass.section_name || "").trim());
+}
 
-  await Promise.all(
-    students.map((student) =>
+async function publishLiveClassNotification({ liveClass, title, message, createdBy = "", fallbackStudents = [] }) {
+  const classScopedPayload = {
+    title,
+    message,
+    audience: "class_section",
+    channel: "in_app",
+    status: "published",
+    created_by: createdBy,
+    live_class_id: liveClass.id,
+    subject_id: liveClass.subject_id,
+    class_name: liveClass.class_name || "",
+    section_name: liveClass.section_name || "",
+  };
+
+  if (hasClassSectionScope(liveClass)) {
+    return entities.SystemNotification.create(classScopedPayload);
+  }
+
+  const validStudents = fallbackStudents.filter((student) => student.email);
+  return Promise.all(
+    validStudents.map((student) =>
       entities.SystemNotification.create({
-        title: `New Online Class: ${liveClass.subject_name || "Class"}`,
-        message: buildClassNotificationMessage(liveClass),
+        title,
+        message,
         target_email: student.email,
         audience: "students",
         channel: "in_app",
@@ -89,6 +109,18 @@ export async function notifyEnrolledStudentsAboutClass({ liveClass, enrollments 
   );
 }
 
+export async function notifyEnrolledStudentsAboutClass({ liveClass, enrollments = [], createdBy = "" }) {
+  const students = getEnrolledStudentsForLiveClass(liveClass, enrollments).filter((student) => student.email);
+
+  await publishLiveClassNotification({
+    liveClass,
+    title: `New Online Class: ${liveClass.subject_name || "Class"}`,
+    message: buildClassNotificationMessage(liveClass),
+    createdBy,
+    fallbackStudents: students,
+  });
+}
+
 export async function ensureLiveClassReminders({ liveClasses = [], enrollments = [], createdBy = "", now = new Date() }) {
   const dueClasses = liveClasses.filter((liveClass) => isReminderDue(liveClass, now));
 
@@ -96,21 +128,13 @@ export async function ensureLiveClassReminders({ liveClasses = [], enrollments =
     dueClasses.map(async (liveClass) => {
       const students = getEnrolledStudentsForLiveClass(liveClass, enrollments).filter((student) => student.email);
 
-      await Promise.all(
-        students.map((student) =>
-          entities.SystemNotification.create({
-            title: `Live in 15 min: ${liveClass.subject_name || "Class"}`,
-            message: buildReminderMessage(liveClass),
-            target_email: student.email,
-            audience: "students",
-            channel: "in_app",
-            status: "published",
-            created_by: createdBy,
-            live_class_id: liveClass.id,
-            subject_id: liveClass.subject_id,
-          })
-        )
-      );
+      await publishLiveClassNotification({
+        liveClass,
+        title: `Live in 15 min: ${liveClass.subject_name || "Class"}`,
+        message: buildReminderMessage(liveClass),
+        createdBy,
+        fallbackStudents: students,
+      });
 
       await entities.LiveClass.update(liveClass.id, {
         reminder_sent_at: now.toISOString(),
@@ -180,24 +204,14 @@ export async function finalizeLiveClass({
           })
         : liveClass;
 
-    if (normalizedRecordingUrl && normalizedRecordingUrl !== String(liveClass.recording_url || "").trim()) {
-      await Promise.all(
-        roster
-          .filter((student) => student.email)
-          .map((student) =>
-            entities.SystemNotification.create({
-              title: `Recording ready: ${liveClass.subject_name || "Class"}`,
-              message: buildRecordingMessage({ ...liveClass, recording_url: normalizedRecordingUrl }),
-              target_email: student.email,
-              audience: "students",
-              channel: "in_app",
-              status: "published",
-              created_by: createdBy,
-              live_class_id: liveClass.id,
-              subject_id: liveClass.subject_id,
-            })
-          )
-      );
+  if (normalizedRecordingUrl && normalizedRecordingUrl !== String(liveClass.recording_url || "").trim()) {
+      await publishLiveClassNotification({
+        liveClass: { ...liveClass, recording_url: normalizedRecordingUrl },
+        title: `Recording ready: ${liveClass.subject_name || "Class"}`,
+        message: buildRecordingMessage({ ...liveClass, recording_url: normalizedRecordingUrl }),
+        createdBy,
+        fallbackStudents: roster,
+      });
     }
 
     return updatedLiveClass;
@@ -292,23 +306,13 @@ export async function finalizeLiveClass({
   });
 
   if (normalizedRecordingUrl) {
-    await Promise.all(
-      roster
-        .filter((student) => student.email)
-        .map((student) =>
-          entities.SystemNotification.create({
-            title: `Recording ready: ${liveClass.subject_name || "Class"}`,
-            message: buildRecordingMessage({ ...liveClass, recording_url: normalizedRecordingUrl }),
-            target_email: student.email,
-            audience: "students",
-            channel: "in_app",
-            status: "published",
-            created_by: createdBy,
-            live_class_id: liveClass.id,
-            subject_id: liveClass.subject_id,
-          })
-        )
-    );
+    await publishLiveClassNotification({
+      liveClass: { ...liveClass, recording_url: normalizedRecordingUrl },
+      title: `Recording ready: ${liveClass.subject_name || "Class"}`,
+      message: buildRecordingMessage({ ...liveClass, recording_url: normalizedRecordingUrl }),
+      createdBy,
+      fallbackStudents: roster,
+    });
   }
 
   return updatedLiveClass;
