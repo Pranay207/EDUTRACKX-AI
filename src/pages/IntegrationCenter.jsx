@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BellRing,
@@ -18,7 +18,6 @@ import { entities, integrations, storage } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { useAcademicEntities, buildClassSectionOverview, filterTeacherSubjects, normalizeId } from "@/lib/portalData";
 import { getUpcomingExamAssignments } from "@/lib/academicIntelligence";
-import { resolveParentEmailForStudent } from "@/lib/communication";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +25,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { listFeeInvoices } from "@/lib/fees";
+import {
+  getAssignmentReminderCandidates,
+  getFeeReminderCandidates,
+  getLiveClassAutomationTargets,
+  runAssignmentReminderAutomation,
+  runFeeReminderAutomation,
+  runLiveClassAutomation,
+  runSchoolAutomationSuite,
+} from "@/lib/automation";
+import { filterLiveClassesForRole } from "@/lib/liveClasses";
 
 const INTEGRATION_BLUEPRINT = [
   {
@@ -382,6 +392,8 @@ export default function IntegrationCenter() {
   const [erpImportMessage, setErpImportMessage] = useState("");
   const [attachmentMessage, setAttachmentMessage] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [automationNow, setAutomationNow] = useState(() => new Date());
+  const [automationMessage, setAutomationMessage] = useState("");
 
   const role = String(user?.role || "student").toLowerCase();
   const teacherScopedSubjects = role === "teacher" ? filterTeacherSubjects(subjects, user) : subjects;
@@ -396,6 +408,17 @@ export default function IntegrationCenter() {
     () => buildClassSectionOverview({ subjects: teacherScopedSubjects, enrollments: scopedEnrollments }),
     [scopedEnrollments, teacherScopedSubjects]
   );
+
+  useEffect(() => {
+    const tick = () => setAutomationNow(new Date());
+    const intervalId = window.setInterval(tick, 60 * 1000);
+    window.addEventListener("focus", tick);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
 
   const { data: integrationConfigs = [] } = useQuery({
     queryKey: ["integration-configs"],
@@ -419,6 +442,27 @@ export default function IntegrationCenter() {
     queryKey: ["notification-delivery-log"],
     queryFn: () => entities.NotificationDeliveryLog.list("-created_date"),
     initialData: [],
+  });
+
+  const { data: liveClasses = [] } = useQuery({
+    queryKey: ["live-classes"],
+    queryFn: () => entities.LiveClass.list("-created_date"),
+    initialData: [],
+    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
+  });
+
+  const { data: classAttendance = [] } = useQuery({
+    queryKey: ["class-attendance"],
+    queryFn: () => entities.ClassAttendance.list("-created_date"),
+    initialData: [],
+    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
+  });
+
+  const { data: feeInvoices = [] } = useQuery({
+    queryKey: ["fee-invoices"],
+    queryFn: listFeeInvoices,
+    initialData: [],
+    enabled: Boolean(user) && role === "admin",
   });
 
   const { data: providerStatus = {} } = useQuery({
@@ -587,140 +631,97 @@ export default function IntegrationCenter() {
     },
   });
 
-  const reminderAutomationMutation = useMutation({
-    mutationFn: async ({ type }) => {
-      const relevantAssignments = type === "exam" ? getUpcomingExamAssignments(scopedAssignments, new Date()) : dueSoonAssignments;
-      const jobs = [];
-
-      scopedEnrollments.forEach((enrollment) => {
-        relevantAssignments
-          .filter((assignment) => normalizeId(assignment.subject_id) === normalizeId(enrollment.subject_id))
-          .forEach((assignment) => {
-            const studentEmail = enrollment.student_email || enrollment.studentEmail || enrollment.created_by || "";
-            const parentEmail = resolveParentEmailForStudent(
-              {
-                studentEmail,
-                studentKey: enrollment.student_id || enrollment.studentId || enrollment.created_by_id || "",
-              },
-              scopedEnrollments
-            );
-            const parentPhone = firstValue(enrollment, [
-              "parent_phone",
-              "parentPhone",
-              "parent_mobile",
-              "parentMobile",
-              "guardian_phone",
-              "guardianPhone",
-            ]);
-            jobs.push({ assignment, studentEmail, parentEmail, parentPhone });
-          });
-      });
-
-      const uniqueJobs = jobs.filter(
-        (job, index, list) =>
-          list.findIndex(
-            (entry) =>
-              entry.studentEmail === job.studentEmail && normalizeId(entry.assignment.id) === normalizeId(job.assignment.id)
-          ) === index
+  const liveClassAutomationMutation = useMutation({
+    mutationFn: async () =>
+      runLiveClassAutomation({
+        liveClasses: scopedLiveClasses,
+        enrollments: scopedEnrollments,
+        classAttendance,
+        createdBy: user?.email || "",
+        now: automationNow,
+      }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["live-classes"] });
+      queryClient.invalidateQueries({ queryKey: ["class-attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
+      queryClient.invalidateQueries({ queryKey: ["study-materials"] });
+      setAutomationMessage(
+        `Live class sweep processed ${result.remindersSent} reminder${result.remindersSent === 1 ? "" : "s"} and finalized ${result.finalizedCount} class${result.finalizedCount === 1 ? "" : "es"}.`
       );
-
-      await Promise.all(
-        uniqueJobs.map(async (job) => {
-          const title = type === "exam" ? "Upcoming Exam Reminder" : "Assignment Due Reminder";
-          const message =
-            type === "exam"
-              ? `${job.assignment.title || "Exam"} is scheduled for ${job.assignment.due_date || "the upcoming date"}. Review your revision plan in EduTrackX.`
-              : `${job.assignment.title || "Assignment"} is due on ${job.assignment.due_date || "the scheduled date"}. Please submit it from EduTrackX before the deadline.`;
-
-          const studentNotification = await entities.SystemNotification.create({
-            title,
-            message,
-            target_email: job.studentEmail,
-            channel: "in_app",
-            audience: "students",
-            status: "published",
-            created_by: user?.email || "",
-            assignment_id: job.assignment.id,
-            subject_id: job.assignment.subject_id,
-          });
-
-          await entities.NotificationDeliveryLog.create({
-            source_type: type,
-            source_id: job.assignment.id,
-            notification_id: studentNotification.id,
-            channel: "in_app",
-            audience: "students",
-            estimated_recipients: 1,
-            delivery_status: "queued",
-            created_by: user?.email || "",
-            student_email: job.studentEmail,
-          });
-
-          if (job.parentEmail || job.parentPhone) {
-            const parentNotification = job.parentEmail
-              ? await entities.SystemNotification.create({
-                  title,
-                  message,
-                  target_email: job.parentEmail,
-                  channel: "in_app",
-                  audience: "parents",
-                  status: "published",
-                  created_by: user?.email || "",
-                  assignment_id: job.assignment.id,
-                  subject_id: job.assignment.subject_id,
-                })
-              : studentNotification;
-            const whatsappResult = job.parentPhone
-              ? await Promise.allSettled([
-                  integrations.deliverMessage({
-                    channel: "whatsapp",
-                    to: job.parentPhone,
-                    title,
-                    message,
-                  }),
-                ])
-              : [];
-            const whatsappStatus =
-              whatsappResult[0]?.status === "fulfilled" ? whatsappResult[0].value?.status || "sent" : job.parentPhone ? "failed" : "queued";
-
-            await Promise.all([
-              entities.ParentCommunicationLog.create({
-                teacher_email: user?.email || "",
-                student_email: job.studentEmail,
-                parent_email: job.parentEmail,
-                message,
-                subject_name:
-                  teacherScopedSubjects.find((subject) => normalizeId(subject.id) === normalizeId(job.assignment.subject_id))?.name || "",
-                communication_type: type === "exam" ? "exam_reminder" : "assignment_reminder",
-              }),
-              entities.NotificationDeliveryLog.create({
-                source_type: type,
-                source_id: job.assignment.id,
-                notification_id: parentNotification.id,
-                channel: "whatsapp",
-                audience: "parents",
-                estimated_recipients: 1,
-                delivery_status: whatsappStatus,
-                created_by: user?.email || "",
-                student_email: job.studentEmail,
-                parent_email: job.parentEmail,
-                target_phone: job.parentPhone,
-                provider: whatsappResult[0]?.status === "fulfilled" ? whatsappResult[0].value?.provider || "" : "",
-                provider_message_id: whatsappResult[0]?.status === "fulfilled" ? whatsappResult[0].value?.messageId || "" : "",
-                error_message: whatsappResult[0]?.status === "rejected" ? whatsappResult[0].reason?.message || "WhatsApp delivery failed." : "",
-              }),
-            ]);
-          }
-        })
-      );
-
-      return uniqueJobs.length;
     },
-    onSuccess: () => {
+    onError: (error) => setAutomationMessage(error?.message || "Live class automation could not run."),
+  });
+
+  const assignmentAutomationMutation = useMutation({
+    mutationFn: async ({ type = "all" } = {}) =>
+      runAssignmentReminderAutomation({
+        assignments: scopedAssignments,
+        enrollments: scopedEnrollments,
+        deliveryLogs,
+        createdBy: user?.email || "",
+        type,
+        now: automationNow,
+      }),
+    onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
       queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
       queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
+      const label = variables?.type === "exam" ? "exam" : variables?.type === "assignment" ? "assignment" : "assignment and exam";
+      setAutomationMessage(
+        `${label.charAt(0).toUpperCase() + label.slice(1)} reminders sent for ${result.jobCount} target${result.jobCount === 1 ? "" : "s"}`
+      );
     },
+    onError: (error) => setAutomationMessage(error?.message || "Assignment automation could not run."),
+  });
+
+  const feeAutomationMutation = useMutation({
+    mutationFn: async () =>
+      runFeeReminderAutomation({
+        invoices: feeInvoices,
+        createdBy: user?.email || "",
+        now: automationNow,
+      }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["fee-invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
+      queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
+      setAutomationMessage(
+        `Fee reminders sent for ${result.reminderTargets} invoice${result.reminderTargets === 1 ? "" : "s"}.`
+      );
+    },
+    onError: (error) => setAutomationMessage(error?.message || "Fee reminder automation could not run."),
+  });
+
+  const fullAutomationMutation = useMutation({
+    mutationFn: async () =>
+      runSchoolAutomationSuite({
+        liveClasses: scopedLiveClasses,
+        assignments: scopedAssignments,
+        invoices: feeInvoices,
+        enrollments: scopedEnrollments,
+        classAttendance,
+        deliveryLogs,
+        createdBy: user?.email || "",
+        now: automationNow,
+        runFees: role === "admin",
+      }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["live-classes"] });
+      queryClient.invalidateQueries({ queryKey: ["class-attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
+      queryClient.invalidateQueries({ queryKey: ["study-materials"] });
+      queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
+      queryClient.invalidateQueries({ queryKey: ["fee-invoices"] });
+      setAutomationMessage(
+        `Automation sweep complete: ${result.totals.actions} action${result.totals.actions === 1 ? "" : "s"} across live classes${role === "admin" ? ", reminders, and fees" : " and reminders"}.`
+      );
+    },
+    onError: (error) => setAutomationMessage(error?.message || "School automation sweep could not run."),
   });
 
   const erpSyncMutation = useMutation({
@@ -801,13 +802,51 @@ export default function IntegrationCenter() {
     role === "teacher"
       ? assignments.filter((assignment) => subjectIds.has(normalizeId(assignment.subject_id)))
       : assignments;
+  const scopedLiveClasses = useMemo(
+    () =>
+      filterLiveClassesForRole({
+        liveClasses,
+        role,
+        user,
+        subjects: teacherScopedSubjects,
+        enrollments: scopedEnrollments,
+      }),
+    [liveClasses, role, scopedEnrollments, teacherScopedSubjects, user]
+  );
+  const liveClassAutomationTargets = useMemo(
+    () =>
+      getLiveClassAutomationTargets({
+        liveClasses: scopedLiveClasses,
+        now: automationNow,
+      }),
+    [automationNow, scopedLiveClasses]
+  );
+  const assignmentAutomationTargets = useMemo(
+    () =>
+      getAssignmentReminderCandidates({
+        assignments: scopedAssignments,
+        type: "all",
+        now: automationNow,
+      }),
+    [automationNow, scopedAssignments]
+  );
+  const feeAutomationTargets = useMemo(
+    () =>
+      role === "admin"
+        ? getFeeReminderCandidates({
+            invoices: feeInvoices,
+            now: automationNow,
+          })
+        : [],
+    [automationNow, feeInvoices, role]
+  );
   const dueSoonAssignments = scopedAssignments.filter((assignment) => {
     const dueDate = assignment?.due_date ? new Date(assignment.due_date) : null;
     if (!(dueDate instanceof Date) || Number.isNaN(dueDate.getTime())) return false;
-    const diffDays = Math.ceil((dueDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    const diffDays = Math.ceil((dueDate.getTime() - automationNow.getTime()) / (1000 * 60 * 60 * 24));
     return diffDays >= 0 && diffDays <= 3;
   });
-  const examAssignments = getUpcomingExamAssignments(scopedAssignments, new Date());
+  const examAssignments = getUpcomingExamAssignments(scopedAssignments, automationNow);
   const estimatedRecipients = estimateAudienceSize({
     audience: campaignForm.audience,
     className: campaignForm.class_name,
@@ -1172,37 +1211,91 @@ export default function IntegrationCenter() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <QrCode className="h-5 w-5 text-indigo-600" />
-              Reminder Automation
+              Automation Center
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
+            {automationMessage ? (
+              <Alert className="border-indigo-200 bg-indigo-50">
+                <AlertDescription>{automationMessage}</AlertDescription>
+              </Alert>
+            ) : null}
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-sm text-slate-500">Assignments due soon</p>
-                <p className="mt-1 text-3xl font-bold text-slate-900">{dueSoonAssignments.length}</p>
+                <p className="text-sm text-slate-500">Live class reminders</p>
+                <p className="mt-1 text-3xl font-bold text-slate-900">{liveClassAutomationTargets.reminderTargets.length}</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {liveClassAutomationTargets.endedClasses.length} class{liveClassAutomationTargets.endedClasses.length === 1 ? "" : "es"} ready to finalize
+                </p>
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-sm text-slate-500">Upcoming exams</p>
-                <p className="mt-1 text-3xl font-bold text-slate-900">{examAssignments.length}</p>
+                <p className="text-sm text-slate-500">Assignment reminders</p>
+                <p className="mt-1 text-3xl font-bold text-slate-900">{assignmentAutomationTargets.length}</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {dueSoonAssignments.length} assignment{dueSoonAssignments.length === 1 ? "" : "s"} due soon, {examAssignments.length} exam reminder
+                  {examAssignments.length === 1 ? "" : "s"} queued
+                </p>
               </div>
+              {role === "admin" ? (
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <p className="text-sm text-slate-500">Fee reminders</p>
+                  <p className="mt-1 text-3xl font-bold text-slate-900">{feeAutomationTargets.length}</p>
+                  <p className="mt-1 text-xs text-slate-500">Invoices ready for parent notices</p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <p className="text-sm text-slate-500">Full sweep</p>
+                  <p className="mt-1 text-sm text-slate-600">Live classes, reminders, and status logs sync together from one control panel.</p>
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap gap-3">
               <Button
-                onClick={() => reminderAutomationMutation.mutate({ type: "assignment" })}
-                disabled={reminderAutomationMutation.isPending || dueSoonAssignments.length === 0}
+                onClick={() => liveClassAutomationMutation.mutate()}
+                disabled={liveClassAutomationMutation.isPending || (!liveClassAutomationTargets.reminderTargets.length && !liveClassAutomationTargets.endedClasses.length)}
+              >
+                Run Live Class Sweep
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => assignmentAutomationMutation.mutate({ type: "assignment" })}
+                disabled={assignmentAutomationMutation.isPending || dueSoonAssignments.length === 0}
               >
                 Run Assignment Reminders
               </Button>
               <Button
                 variant="outline"
-                onClick={() => reminderAutomationMutation.mutate({ type: "exam" })}
-                disabled={reminderAutomationMutation.isPending || examAssignments.length === 0}
+                onClick={() => assignmentAutomationMutation.mutate({ type: "exam" })}
+                disabled={assignmentAutomationMutation.isPending || examAssignments.length === 0}
               >
                 Run Exam Reminders
               </Button>
+              {role === "admin" ? (
+                <Button
+                  variant="outline"
+                  onClick={() => feeAutomationMutation.mutate()}
+                  disabled={feeAutomationMutation.isPending || feeAutomationTargets.length === 0}
+                >
+                  Run Fee Reminders
+                </Button>
+              ) : null}
+              <Button
+                variant="secondary"
+                onClick={() => fullAutomationMutation.mutate()}
+                disabled={
+                  fullAutomationMutation.isPending ||
+                  (!liveClassAutomationTargets.reminderTargets.length &&
+                    !liveClassAutomationTargets.endedClasses.length &&
+                    !dueSoonAssignments.length &&
+                    !examAssignments.length &&
+                    !(role === "admin" && feeAutomationTargets.length))
+                }
+              >
+                Run Full Sweep
+              </Button>
             </div>
             <p className="text-sm text-slate-500">
-              These automations create in-app student notifications immediately and queue parent communication records for WhatsApp-ready delivery.
+              The sweep uses the same automation engine as the app shell, so live classes, assignment notices, and fee reminders all follow one shared rule set.
             </p>
           </CardContent>
         </Card>

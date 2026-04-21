@@ -1,7 +1,12 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Radio, Video } from "lucide-react";
-import { formatLiveClassDateTime, getLiveClassCountdownLabel, getLiveClassRuntimeStatus } from "@/lib/liveClasses";
+import { Radio, Video } from "lucide-react";
+import {
+  buildVirtualClassroomUrl,
+  formatLiveClassDateTime,
+  getLiveClassCountdownLabel,
+  getLiveClassRuntimeStatus,
+} from "@/lib/liveClasses";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -10,14 +15,15 @@ export default function UpcomingLiveClassBanner({
   now = new Date(),
   title = "Upcoming online class",
   description,
-  actionLabel = "Open Live Classes",
-  actionUrl = "/liveclasses",
+  actionLabel = "Open Classroom",
+  actionUrl,
 }) {
   if (!liveClass) {
     return null;
   }
 
   const runtimeStatus = getLiveClassRuntimeStatus(liveClass, now);
+  const classroomUrl = actionUrl || buildVirtualClassroomUrl(liveClass);
 
   return (
     <Card className="border-red-200 bg-gradient-to-r from-red-50 via-white to-indigo-50">
@@ -36,20 +42,20 @@ export default function UpcomingLiveClassBanner({
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
+          <Button asChild>
+            <Link to={classroomUrl}>
+              <Radio className="mr-2 h-4 w-4" />
+              {actionLabel}
+            </Link>
+          </Button>
           {String(liveClass.meeting_link || "").trim() && runtimeStatus === "live" ? (
             <Button asChild variant="outline">
               <a href={liveClass.meeting_link} target="_blank" rel="noreferrer">
                 <Video className="mr-2 h-4 w-4" />
-                Join Meeting
+                Quick Join
               </a>
             </Button>
           ) : null}
-          <Button asChild>
-            <Link to={actionUrl}>
-              {actionLabel}
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
         </div>
       </CardContent>
     </Card>

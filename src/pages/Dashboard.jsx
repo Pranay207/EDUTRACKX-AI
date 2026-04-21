@@ -42,7 +42,7 @@ import AchievementUnlock from "../components/gamification/AchievementUnlock";
 import { checkAchievements } from "../components/gamification/GamificationHooks";
 import UpcomingLiveClassBanner from "@/components/live-classes/UpcomingLiveClassBanner";
 import { buildSubjectRiskProfiles } from "@/lib/academicIntelligence";
-import { filterLiveClassesForRole, getUpcomingLiveClass } from "@/lib/liveClasses";
+import { buildVirtualClassroomUrl, filterLiveClassesForRole, getUpcomingLiveClass } from "@/lib/liveClasses";
 
 const FALLBACK_AI_MARKERS = [
   "This feature is running in Supabase compatibility mode",
@@ -1009,9 +1009,9 @@ export default function Dashboard() {
             <UpcomingLiveClassBanner
               liveClass={upcomingLiveClass}
               title="Upcoming online class"
-              description="Join from the Live Classes page and your attendance will be captured automatically."
-              actionLabel="Open Live Classes"
-              actionUrl={createPageUrl("LiveClasses")}
+              description="Enter the EduTrackX classroom hub and your attendance will be captured automatically."
+              actionLabel="Open Classroom"
+              actionUrl={buildVirtualClassroomUrl(upcomingLiveClass)}
             />
           </div>
         ) : null}

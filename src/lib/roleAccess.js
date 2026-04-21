@@ -28,6 +28,7 @@ export const PAGE_ROLE_ACCESS = {
   AIAssistant: ["student", "admin"],
   Notifications: ["student", "teacher", "parent", "admin"],
   Profile: ["student", "teacher", "parent", "admin"],
+  VirtualClassroom: ["student", "teacher", "parent", "admin"],
   TeacherDashboard: ["teacher", "admin"],
   TeacherStudents: ["teacher", "admin"],
   TeacherMarks: ["teacher", "admin"],

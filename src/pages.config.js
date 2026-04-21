@@ -66,6 +66,7 @@ const IntegrationCenter = lazy(() => import('./pages/IntegrationCenter'));
 const Login = lazy(() => import('./pages/Login'));
 const LiveClasses = lazy(() => import('./pages/LiveClasses'));
 const LiveSessions = lazy(() => import('./pages/LiveSessions'));
+const VirtualClassroom = lazy(() => import('./pages/VirtualClassroom'));
 const Messages = lazy(() => import('./pages/Messages'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const ParentLogin = lazy(() => import('./pages/ParentLogin'));
@@ -107,6 +108,7 @@ export const PAGES = {
     "Login": Login,
     "LiveClasses": LiveClasses,
     "LiveSessions": LiveSessions,
+    "VirtualClassroom": VirtualClassroom,
     "Messages": Messages,
     "Notifications": Notifications,
     "ParentLogin": ParentLogin,

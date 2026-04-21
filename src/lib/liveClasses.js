@@ -1,4 +1,5 @@
 import { normalizeId, normalizeRole } from "@/lib/portalData";
+import { createPageUrl } from "@/utils";
 
 export const LIVE_CLASS_REMINDER_MINUTES = 15;
 export const LIVE_CLASS_LATE_THRESHOLD_MINUTES = 10;
@@ -281,4 +282,14 @@ export function isReminderDue(liveClass = {}, now = new Date()) {
 
 export function hasRecording(liveClass = {}) {
   return Boolean(String(liveClass.recording_url || "").trim());
+}
+
+export function buildVirtualClassroomUrl(liveClass = {}) {
+  const classId = String(liveClass?.id || "").trim();
+  if (!classId) {
+    return createPageUrl("VirtualClassroom");
+  }
+
+  const query = new URLSearchParams({ class_id: classId });
+  return `${createPageUrl("VirtualClassroom")}?${query.toString()}`;
 }

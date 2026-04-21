@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, PencilLine, Plus, Trash2, Video } from "lucide-react";
+import { Link } from "react-router-dom";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { filterTeacherSubjects, normalizeId, normalizeRole, useAcademicEntities } from "@/lib/portalData";
 import { notifyEnrolledStudentsAboutClass } from "@/lib/liveClassActions";
+import { buildVirtualClassroomUrl } from "@/lib/liveClasses";
 import { filterLiveClassesForRole, formatLiveClassDateTime, getLiveClassRuntimeStatus, sortLiveClassesByStart } from "@/lib/liveClasses";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -110,7 +112,7 @@ export default function ScheduleClass() {
       queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
       setEditingId("");
       setForm(defaultFormState);
-      setStatusMessage("Online class saved and students were notified.");
+      setStatusMessage("Online class saved, students were notified, and the classroom is ready.");
     },
     onError: (error) => setStatusMessage(error?.message || "Class could not be saved."),
   });
@@ -152,7 +154,7 @@ export default function ScheduleClass() {
           Schedule Class
         </h1>
         <p className="mt-1 text-slate-600">
-          Create online sessions, notify enrolled students instantly, and keep recordings tied to the class after it ends.
+          Create online sessions, notify enrolled students instantly, and open the classroom hub from the same schedule.
         </p>
       </div>
 
@@ -318,14 +320,23 @@ export default function ScheduleClass() {
                     </div>
                   </div>
 
-                  {liveClass.meeting_link ? (
-                    <Button asChild variant="outline" className="mt-4">
-                      <a href={liveClass.meeting_link} target="_blank" rel="noreferrer">
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button asChild variant="outline">
+                      <Link to={buildVirtualClassroomUrl(liveClass)}>
                         <Video className="mr-2 h-4 w-4" />
-                        Open Meeting Link
-                      </a>
+                        Open Classroom
+                      </Link>
                     </Button>
-                  ) : null}
+
+                    {liveClass.meeting_link ? (
+                      <Button asChild variant="outline">
+                        <a href={liveClass.meeting_link} target="_blank" rel="noreferrer">
+                          <Video className="mr-2 h-4 w-4" />
+                          Open Meeting
+                        </a>
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               );
             })

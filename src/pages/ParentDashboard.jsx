@@ -17,7 +17,13 @@ import {
   getRiskStatus,
   useAcademicEntities,
 } from "@/lib/portalData";
-import { filterLiveClassesForRole, getUpcomingLiveClass, hasRecording, sortLiveClassesByStart } from "@/lib/liveClasses";
+import {
+  buildVirtualClassroomUrl,
+  filterLiveClassesForRole,
+  getUpcomingLiveClass,
+  hasRecording,
+  sortLiveClassesByStart,
+} from "@/lib/liveClasses";
 import {
   buildParentActionList,
   buildParentExamReadiness,
@@ -155,9 +161,9 @@ export default function ParentDashboard() {
         <UpcomingLiveClassBanner
           liveClass={upcomingLiveClass}
           title="Upcoming online class for your child"
-          description="You can monitor the schedule here while the child joins from the student portal."
-          actionLabel="Open Live Classes"
-          actionUrl="/liveclasses"
+          description="You can monitor the room hub here while your child joins from the student portal."
+          actionLabel="View Classroom"
+          actionUrl={buildVirtualClassroomUrl(upcomingLiveClass)}
         />
       ) : null}
 

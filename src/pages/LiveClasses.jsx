@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CalendarDays, Clock3, PlayCircle, Radio, Video } from "lucide-react";
+import { CalendarDays, Clock3, PlayCircle, Radio, Video } from "lucide-react";
+import { Link } from "react-router-dom";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { buildParentChildSnapshot, normalizeRole, useAcademicEntities } from "@/lib/portalData";
 import { joinLiveClass } from "@/lib/liveClassActions";
+import { buildVirtualClassroomUrl } from "@/lib/liveClasses";
 import {
   filterLiveClassesForRole,
   findClassAttendanceEntry,
@@ -127,8 +129,8 @@ export default function LiveClasses() {
         </h1>
         <p className="mt-1 text-slate-600">
           {role === "parent"
-            ? "Read-only view of your child’s online classes, attendance, and recordings."
-            : "Join upcoming online sessions, track attendance, and review recordings after class."}
+            ? "Read-only view of your child’s online classes, attendance, classroom entry, and recordings."
+            : "Open the classroom hub, track attendance, and review recordings after class."}
         </p>
       </div>
 
@@ -214,10 +216,17 @@ export default function LiveClasses() {
                   ) : null}
 
                   <div className="flex flex-wrap gap-3">
+                    <Button asChild variant="outline">
+                      <Link to={buildVirtualClassroomUrl(liveClass)}>
+                        <Video className="mr-2 h-4 w-4" />
+                        Open Classroom
+                      </Link>
+                    </Button>
+
                     {canJoin ? (
                       <Button onClick={() => joinMutation.mutate(liveClass)} disabled={joinMutation.isPending}>
                         <PlayCircle className="mr-2 h-4 w-4" />
-                        Join Class
+                        Quick Join
                       </Button>
                     ) : null}
 
@@ -226,15 +235,6 @@ export default function LiveClasses() {
                         <a href={liveClass.recording_url} target="_blank" rel="noreferrer">
                           <Video className="mr-2 h-4 w-4" />
                           Watch Recording
-                        </a>
-                      </Button>
-                    ) : null}
-
-                    {String(liveClass.meeting_link || "").trim() && role === "parent" ? (
-                      <Button asChild variant="outline">
-                        <a href={liveClass.meeting_link} target="_blank" rel="noreferrer">
-                          <ArrowUpRight className="mr-2 h-4 w-4" />
-                          View Meeting Link
                         </a>
                       </Button>
                     ) : null}

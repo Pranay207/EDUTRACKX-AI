@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
   BellRing,
@@ -33,6 +33,13 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/AuthContext";
 import { getVisibleNotifications, readNotificationReads } from "@/lib/communication";
+import { listFeeInvoices } from "@/lib/fees";
+import {
+  getAssignmentReminderCandidates,
+  getFeeReminderCandidates,
+  getLiveClassAutomationTargets,
+  runSchoolAutomationSuite,
+} from "@/lib/automation";
 import PwaControls from "@/components/pwa/PwaControls";
 
 const studentNavItems = [
@@ -47,6 +54,7 @@ const studentNavItems = [
   { title: "Achievements", url: createPageUrl("Achievements"), icon: Medal },
   { title: "Assignments", url: createPageUrl("Assignments"), icon: ClipboardList },
   { title: "Attendance", url: createPageUrl("Attendance"), icon: Calendar },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
   { title: "Live Classes", url: createPageUrl("LiveClasses"), icon: Video },
   { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Study Planner", url: createPageUrl("StudyPlanner"), icon: Timer },
@@ -62,6 +70,7 @@ const teacherNavItems = [
   { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
   { title: "Attendance", url: createPageUrl("TeacherAttendance"), icon: Calendar },
   { title: "Schedule Class", url: createPageUrl("ScheduleClass"), icon: Video },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
   { title: "Live Sessions", url: createPageUrl("LiveSessions"), icon: Video },
   { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
@@ -76,6 +85,7 @@ const parentNavItems = [
   { title: "Grades", url: createPageUrl("ParentGrades"), icon: Trophy },
   { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
   { title: "Attendance", url: createPageUrl("ParentAttendance"), icon: Calendar },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
   { title: "Live Classes", url: createPageUrl("LiveClasses"), icon: Video },
   { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
   { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
@@ -90,6 +100,7 @@ const adminNavItems = [
   { title: "Teacher Overview", url: createPageUrl("TeacherDashboard"), icon: Users },
   { title: "Attendance Edit", url: createPageUrl("TeacherAttendance"), icon: Calendar },
   { title: "Schedule Class", url: createPageUrl("ScheduleClass"), icon: Video },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
   { title: "Live Sessions", url: createPageUrl("LiveSessions"), icon: Video },
   { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
@@ -105,7 +116,11 @@ const adminNavItems = [
 export default function Layout({ children, currentPageName }) {
   const location = useLocation();
   const { user, logout } = useAuth();
+  const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [workflowNow, setWorkflowNow] = useState(() => new Date());
+  const workflowRunRef = useRef("");
+  const workflowInFlightRef = useRef(false);
 
   const role = user?.role || "student";
   const roleLabel = role === "student" ? "user" : role;
@@ -127,6 +142,36 @@ export default function Layout({ children, currentPageName }) {
     initialData: [],
     enabled: Boolean(user),
   });
+  const { data: liveClasses = [] } = useQuery({
+    queryKey: ["live-classes"],
+    queryFn: () => entities.LiveClass.list("-created_date"),
+    initialData: [],
+    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
+  });
+  const { data: classAttendance = [] } = useQuery({
+    queryKey: ["class-attendance"],
+    queryFn: () => entities.ClassAttendance.list("-created_date"),
+    initialData: [],
+    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
+  });
+  const { data: assignments = [] } = useQuery({
+    queryKey: ["assignments"],
+    queryFn: () => entities.Assignment.list("-due_date"),
+    initialData: [],
+    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
+  });
+  const { data: deliveryLogs = [] } = useQuery({
+    queryKey: ["notification-delivery-log"],
+    queryFn: () => entities.NotificationDeliveryLog.list("-created_date"),
+    initialData: [],
+    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
+  });
+  const { data: feeInvoices = [] } = useQuery({
+    queryKey: ["fee-invoices"],
+    queryFn: listFeeInvoices,
+    initialData: [],
+    enabled: Boolean(user) && role === "admin",
+  });
   const visibleNotifications = getVisibleNotifications({ notifications, user, enrollments, subjects });
   const unreadCount = visibleNotifications.filter((notification) => !readNotificationReads(user?.email).includes(notification.id)).length;
   const navItems =
@@ -137,6 +182,148 @@ export default function Layout({ children, currentPageName }) {
         : role === "admin"
           ? adminNavItems
           : studentNavItems;
+
+  const automationSnapshot = useMemo(() => {
+    const canSyncWorkflow = Boolean(user) && (role === "teacher" || role === "admin");
+    if (!canSyncWorkflow) {
+      return {
+        hasWork: false,
+        signature: "",
+      };
+    }
+
+    const liveClassTargets = getLiveClassAutomationTargets({
+      liveClasses,
+      now: workflowNow,
+    });
+    const assignmentTargets = getAssignmentReminderCandidates({
+      assignments,
+      type: "all",
+      now: workflowNow,
+    });
+    const feeTargets =
+      role === "admin"
+        ? getFeeReminderCandidates({
+            invoices: feeInvoices,
+            now: workflowNow,
+          })
+        : [];
+
+    const attendanceSignature = classAttendance
+      .map((entry) =>
+        [
+          entry.id,
+          entry.class_id,
+          entry.student_id || entry.student_email,
+          String(entry.status || "").toLowerCase(),
+          entry.joined_at || "",
+        ].join(":")
+      )
+      .join("|");
+    const enrollmentSignature = enrollments
+      .map((enrollment) =>
+        [
+          enrollment.id,
+          enrollment.subject_id,
+          enrollment.student_id || enrollment.student_email,
+          String(enrollment.status || "").toLowerCase(),
+        ].join(":")
+      )
+      .join("|");
+
+    const liveClassSignature = [
+      ...liveClassTargets.reminderTargets.map((liveClass) => `reminder:${String(liveClass.id || "")}`),
+      ...liveClassTargets.endedClasses.map((liveClass) => `ended:${String(liveClass.id || "")}`),
+    ].join(",");
+    const assignmentSignature = assignmentTargets
+      .map((assignment) => `${String(assignment.id || "")}:${String(assignment.reminder_kind || "")}`)
+      .join(",");
+    const feeSignature = feeTargets.map((invoice) => String(invoice.id || "")).join(",");
+
+    return {
+      hasWork:
+        liveClassTargets.reminderTargets.length > 0 ||
+        liveClassTargets.endedClasses.length > 0 ||
+        assignmentTargets.length > 0 ||
+        feeTargets.length > 0,
+      signature: [liveClassSignature, assignmentSignature, feeSignature, attendanceSignature, enrollmentSignature, workflowNow.getTime()].join("|"),
+    };
+  }, [assignments, classAttendance, enrollments, feeInvoices, liveClasses, role, user, workflowNow]);
+
+  useEffect(() => {
+    if (!user || (role !== "teacher" && role !== "admin")) {
+      return undefined;
+    }
+
+    const tick = () => setWorkflowNow(new Date());
+    const intervalId = window.setInterval(tick, 60 * 1000);
+    window.addEventListener("focus", tick);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", tick);
+    };
+  }, [role, user]);
+
+  useEffect(() => {
+    if (!automationSnapshot.signature) {
+      workflowRunRef.current = "";
+      return undefined;
+    }
+
+    if (workflowInFlightRef.current) {
+      return undefined;
+    }
+
+    if (workflowRunRef.current === automationSnapshot.signature) {
+      return undefined;
+    }
+
+    workflowRunRef.current = automationSnapshot.signature;
+    workflowInFlightRef.current = true;
+    let cancelled = false;
+
+    const syncWorkflow = async () => {
+      try {
+        if (!automationSnapshot.hasWork) {
+          return;
+        }
+
+        const result = await runSchoolAutomationSuite({
+          liveClasses,
+          assignments,
+          invoices: feeInvoices,
+          enrollments,
+          classAttendance,
+          deliveryLogs,
+          createdBy: user?.email || "",
+          now: workflowNow,
+          runFees: role === "admin",
+        });
+
+        if (!cancelled && result.totals.actions > 0) {
+          queryClient.invalidateQueries({ queryKey: ["live-classes"] });
+          queryClient.invalidateQueries({ queryKey: ["class-attendance"] });
+          queryClient.invalidateQueries({ queryKey: ["attendance"] });
+          queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
+          queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
+          queryClient.invalidateQueries({ queryKey: ["study-materials"] });
+          queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
+          queryClient.invalidateQueries({ queryKey: ["fee-invoices"] });
+        }
+      } catch (error) {
+        console.warn("Automation sweep failed", error);
+      } finally {
+        workflowInFlightRef.current = false;
+      }
+    };
+
+    syncWorkflow();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [assignments, classAttendance, deliveryLogs, feeInvoices, liveClasses, queryClient, role, user, workflowNow, automationSnapshot.hasWork, automationSnapshot.signature]);
 
   if (
     currentPageName === "Welcome" ||

@@ -58,15 +58,15 @@ function buildAttendanceRecordPayload({ liveClass, student, status, joinedAt, ca
 }
 
 function buildClassNotificationMessage(liveClass = {}) {
-  return `${liveClass.subject_name || "Class"}: ${liveClass.topic || "Online session"} is scheduled for ${formatLiveClassDateTime(liveClass)}. Open Live Classes in EduTrackX to join on time.`;
+  return `${liveClass.subject_name || "Class"}: ${liveClass.topic || "Online session"} is scheduled for ${formatLiveClassDateTime(liveClass)}. Open the EduTrackX Virtual Classroom to join on time.`;
 }
 
 function buildReminderMessage(liveClass = {}) {
-  return `${liveClass.subject_name || "Class"} starts in 15 minutes. Topic: ${liveClass.topic || "Online session"}. Open EduTrackX now and tap Join Class when ready.`;
+  return `${liveClass.subject_name || "Class"} starts in 15 minutes. Topic: ${liveClass.topic || "Online session"}. Open EduTrackX now and enter the Virtual Classroom when ready.`;
 }
 
 function buildRecordingMessage(liveClass = {}) {
-  return `Recording available for ${liveClass.subject_name || "class"}: ${liveClass.topic || "Online session"}. Open Study Materials or Live Classes to review it.`;
+  return `Recording available for ${liveClass.subject_name || "class"}: ${liveClass.topic || "Online session"}. Open Study Materials or the Virtual Classroom to review it.`;
 }
 
 export async function notifyEnrolledStudentsAboutClass({ liveClass, enrollments = [], createdBy = "" }) {

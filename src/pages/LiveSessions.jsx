@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, PlayCircle, Users, Video } from "lucide-react";
+import { Link } from "react-router-dom";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { filterTeacherSubjects, normalizeRole, useAcademicEntities } from "@/lib/portalData";
 import { ensureLiveClassStarted, finalizeLiveClass } from "@/lib/liveClassActions";
+import { buildVirtualClassroomUrl } from "@/lib/liveClasses";
 import {
   filterLiveClassesForRole,
   formatLiveClassDateTime,
@@ -111,7 +113,7 @@ export default function LiveSessions() {
           Live Sessions
         </h1>
         <p className="mt-1 text-slate-600">
-          Start classes, monitor joins in real time, end sessions, and save recordings back into the student flow.
+          Start classes, open the classroom hub, monitor joins in real time, end sessions, and save recordings back into the student flow.
         </p>
       </div>
 
@@ -171,25 +173,23 @@ export default function LiveSessions() {
                         <Badge className="bg-slate-100 text-slate-700">{formatLiveClassDateTime(liveClass)}</Badge>
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {runtimeStatus !== "live" && runtimeStatus !== "completed" ? (
-                        <Button onClick={() => startMutation.mutate(liveClass)} disabled={startMutation.isPending}>
-                          <PlayCircle className="mr-2 h-4 w-4" />
-                          Start Class
-                        </Button>
-                      ) : null}
-                      {String(liveClass.meeting_link || "").trim() ? (
-                        <Button asChild variant="outline">
-                          <a href={liveClass.meeting_link} target="_blank" rel="noreferrer">
-                            <Video className="mr-2 h-4 w-4" />
-                            Open Meeting
-                          </a>
-                        </Button>
-                      ) : null}
-                      {runtimeStatus !== "completed" ? (
-                        <Button variant="secondary" onClick={() => finalizeMutation.mutate(liveClass)} disabled={finalizeMutation.isPending}>
-                          <CheckCircle2 className="mr-2 h-4 w-4" />
-                          End Class
+                  <div className="flex flex-wrap gap-2">
+                    {runtimeStatus !== "live" && runtimeStatus !== "completed" ? (
+                      <Button onClick={() => startMutation.mutate(liveClass)} disabled={startMutation.isPending}>
+                        <PlayCircle className="mr-2 h-4 w-4" />
+                        Start Class
+                      </Button>
+                    ) : null}
+                    <Button asChild variant="outline">
+                      <Link to={buildVirtualClassroomUrl(liveClass)}>
+                        <Video className="mr-2 h-4 w-4" />
+                        Open Classroom
+                      </Link>
+                    </Button>
+                    {runtimeStatus !== "completed" ? (
+                      <Button variant="secondary" onClick={() => finalizeMutation.mutate(liveClass)} disabled={finalizeMutation.isPending}>
+                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                        End Class
                         </Button>
                       ) : null}
                     </div>

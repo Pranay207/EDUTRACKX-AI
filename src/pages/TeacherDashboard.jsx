@@ -33,7 +33,7 @@ import {
   normalizeId,
   useAcademicEntities,
 } from "@/lib/portalData";
-import { filterLiveClassesForRole, getUpcomingLiveClass } from "@/lib/liveClasses";
+import { buildVirtualClassroomUrl, filterLiveClassesForRole, getUpcomingLiveClass } from "@/lib/liveClasses";
 import {
   buildParentMessageDraft,
   buildClassPerformanceTimeline,
@@ -250,9 +250,9 @@ export default function TeacherDashboard() {
         <UpcomingLiveClassBanner
           liveClass={upcomingLiveClass}
           title="Your next online class"
-          description="Start it from Live Sessions and students will see the join flow automatically."
-          actionLabel="Open Live Sessions"
-          actionUrl="/livesessions"
+          description="Open the EduTrackX control room and start the class from one place."
+          actionLabel="Open Control Room"
+          actionUrl={buildVirtualClassroomUrl(upcomingLiveClass)}
         />
       ) : null}
 
