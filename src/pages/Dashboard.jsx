@@ -40,7 +40,9 @@ import PredictiveFailurePanel from "../components/dashboard/PredictiveFailurePan
 import PointsWidget from "../components/gamification/PointsWidget";
 import AchievementUnlock from "../components/gamification/AchievementUnlock";
 import { checkAchievements } from "../components/gamification/GamificationHooks";
+import UpcomingLiveClassBanner from "@/components/live-classes/UpcomingLiveClassBanner";
 import { buildSubjectRiskProfiles } from "@/lib/academicIntelligence";
+import { filterLiveClassesForRole, getUpcomingLiveClass } from "@/lib/liveClasses";
 
 const FALLBACK_AI_MARKERS = [
   "This feature is running in Supabase compatibility mode",
@@ -313,6 +315,11 @@ export default function Dashboard() {
     queryFn: () => entities.Enrollment.list(),
     initialData: [],
   });
+  const { data: liveClasses = [] } = useQuery({
+    queryKey: ["live-classes"],
+    queryFn: () => entities.LiveClass.list("-created_date"),
+    initialData: [],
+  });
 
   const studentEmail = lower(user?.email);
   const normalizedRole = lower(user?.role);
@@ -364,6 +371,21 @@ export default function Dashboard() {
   const adminRecentActivity = useMemo(
     () => buildAdminRecentActivity({ attendance, assignments, interventions, subjects }),
     [assignments, attendance, interventions, subjects]
+  );
+  const studentLiveClasses = useMemo(
+    () =>
+      filterLiveClassesForRole({
+        liveClasses,
+        role: normalizedRole,
+        user,
+        subjects,
+        enrollments,
+      }),
+    [liveClasses, normalizedRole, user, subjects, enrollments]
+  );
+  const upcomingLiveClass = useMemo(
+    () => (isAdmin ? null : getUpcomingLiveClass(studentLiveClasses, new Date())),
+    [isAdmin, studentLiveClasses]
   );
 
   const dismissInterventionMutation = useMutation({
@@ -979,6 +1001,18 @@ export default function Dashboard() {
         {currentMotivation ? (
           <div className="mb-6">
             <MotivationalCard message={currentMotivation} onDismiss={handleDismissIntervention} />
+          </div>
+        ) : null}
+
+        {upcomingLiveClass ? (
+          <div className="mb-6">
+            <UpcomingLiveClassBanner
+              liveClass={upcomingLiveClass}
+              title="Upcoming online class"
+              description="Join from the Live Classes page and your attendance will be captured automatically."
+              actionLabel="Open Live Classes"
+              actionUrl={createPageUrl("LiveClasses")}
+            />
           </div>
         ) : null}
 

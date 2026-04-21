@@ -11,5 +11,11 @@
       "source": "/(.*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/live-classes/automation",
+      "schedule": "*/5 * * * *"
+    }
   ]
 }

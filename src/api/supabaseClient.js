@@ -25,6 +25,7 @@ const STUDENT_OWNED_TABLES = new Set([
   "Enrollment",
   "Mark",
   "AttendanceRecord",
+  "ClassAttendance",
   "StudySession",
   "AIIntervention",
   "PointsTransaction",
@@ -319,6 +320,11 @@ function applyStudentScope(table, rows, profile, relatedRows = {}) {
     return rows.filter((row) => enrolledSubjectIds.has(row?.subject_id || row?.subjectId));
   }
 
+  if (table === "LiveClass") {
+    const enrolledSubjectIds = getStudentEnrollmentSubjectIdsFromRows(relatedRows.Enrollment || [], profile);
+    return rows.filter((row) => enrolledSubjectIds.has(row?.subject_id || row?.subjectId));
+  }
+
   return rows.filter((row) => rowMatchesStudent(row, profile));
 }
 
@@ -537,7 +543,7 @@ async function scopeRowsForCurrentUser(table, rows) {
     return applyStudentScope(table, rows, profile);
   }
 
-  if (table === "Subject" || table === "Assignment") {
+  if (table === "Subject" || table === "Assignment" || table === "LiveClass") {
     const enrollmentRows = await runWithFallback(
       () => readAllRowsForTable("Enrollment"),
       () => getCachedRows("Enrollment")

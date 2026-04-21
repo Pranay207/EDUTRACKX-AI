@@ -10,6 +10,7 @@ import {
   persistAttendanceCaptureEvent,
   syncErpSis,
 } from "../api/_integrations.js";
+import { runLiveClassAutomation, shouldAllowAutomationRequest } from "../api/_liveClassAutomation.js";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -222,6 +223,23 @@ app.post("/api/integrations/attendance-capture", async (req, res) => {
   } catch (error) {
     console.error("Device attendance capture error:", error);
     return res.status(400).json({ error: error.message || "Could not accept attendance capture event." });
+  }
+});
+
+app.get("/api/live-classes/automation", async (req, res) => {
+  try {
+    if (!shouldAllowAutomationRequest(req)) {
+      return res.status(401).json({ error: "Unauthorized live-class automation request." });
+    }
+
+    const result = await runLiveClassAutomation({ now: new Date() });
+    return res.json({
+      ...result,
+      secured: Boolean(String(process.env.CRON_SECRET || "").trim()),
+    });
+  } catch (error) {
+    console.error("Live class automation error:", error);
+    return res.status(500).json({ error: error.message || "Could not run live-class automation." });
   }
 });
 

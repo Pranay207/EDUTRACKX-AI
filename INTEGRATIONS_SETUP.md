@@ -99,6 +99,38 @@ Example payload:
 
 The server validates the shared secret, confirms the student is actively enrolled in the subject, and creates or updates the `AttendanceRecord`.
 
+## Live Class Automation
+
+Required variables:
+
+```env
+CRON_SECRET=replace_with_a_long_random_secret_for_automation
+```
+
+Automation endpoint:
+
+```text
+GET /api/live-classes/automation
+```
+
+What it does:
+
+- Sends 15-minute reminders for due live classes
+- Marks classes as `live` when the start time is reached
+- Finalizes ended classes by saving present, late, and absent attendance
+- Creates parent absence alerts and communication logs for newly absent students
+
+Vercel cron setup:
+
+```json
+{
+  "path": "/api/live-classes/automation",
+  "schedule": "*/5 * * * *"
+}
+```
+
+If your Vercel plan does not support frequent cron jobs, call the endpoint from an external scheduler or upgrade the plan that supports minute-level cron.
+
 ## Frontend Status
 
 Admin users can check readiness in:

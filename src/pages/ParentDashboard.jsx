@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import StatsCard from "@/components/dashboard/StatsCard";
+import UpcomingLiveClassBanner from "@/components/live-classes/UpcomingLiveClassBanner";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import {
@@ -16,6 +17,7 @@ import {
   getRiskStatus,
   useAcademicEntities,
 } from "@/lib/portalData";
+import { filterLiveClassesForRole, getUpcomingLiveClass, hasRecording, sortLiveClassesByStart } from "@/lib/liveClasses";
 import {
   buildParentActionList,
   buildParentExamReadiness,
@@ -54,6 +56,16 @@ export default function ParentDashboard() {
     queryFn: () => entities.ParentCommunicationLog.list("-created_date"),
     initialData: [],
   });
+  const { data: liveClasses = [] } = useQuery({
+    queryKey: ["live-classes"],
+    queryFn: () => entities.LiveClass.list("-created_date"),
+    initialData: [],
+  });
+  const { data: classAttendance = [] } = useQuery({
+    queryKey: ["class-attendance"],
+    queryFn: () => entities.ClassAttendance.list("-created_date"),
+    initialData: [],
+  });
   const communicationHistory = parentMessages.filter(
     (message) =>
       String(message.parent_email || "").toLowerCase() === String(user?.email || "").toLowerCase() ||
@@ -89,6 +101,34 @@ export default function ParentDashboard() {
       severity: subject.percentage < 60 ? "critical" : "medium",
     })),
   ].slice(0, 4);
+  const parentLiveClasses = sortLiveClassesByStart(
+    filterLiveClassesForRole({
+      liveClasses,
+      role: "parent",
+      user,
+      subjects: academic.subjects,
+      enrollments: academic.enrollments,
+    })
+  );
+  const upcomingLiveClass = getUpcomingLiveClass(parentLiveClasses, new Date());
+  const onlineClassHistory = parentLiveClasses
+    .map((liveClass) => {
+      const attendanceEntry = classAttendance.find(
+        (entry) =>
+          String(entry.class_id || "") === String(liveClass.id || "") &&
+          String(entry.student_email || "").toLowerCase() === String(child.childEmail || "").toLowerCase()
+      );
+
+      return {
+        id: liveClass.id,
+        topic: liveClass.topic || liveClass.subject_name || "Online class",
+        subject: liveClass.subject_name || "Subject",
+        status: String(attendanceEntry?.status || "pending").toLowerCase(),
+        recordingAvailable: hasRecording(liveClass),
+      };
+    })
+    .slice(-5)
+    .reverse();
 
   if (!child.linked) {
     return (
@@ -110,6 +150,16 @@ export default function ParentDashboard() {
         </h1>
         <p className="mt-1 text-slate-600">A read-only overview of your child's academic progress and risk alerts.</p>
       </div>
+
+      {upcomingLiveClass ? (
+        <UpcomingLiveClassBanner
+          liveClass={upcomingLiveClass}
+          title="Upcoming online class for your child"
+          description="You can monitor the schedule here while the child joins from the student portal."
+          actionLabel="Open Live Classes"
+          actionUrl="/liveclasses"
+        />
+      ) : null}
 
       {urgentBanners.length > 0 ? (
         <div className="space-y-3">
@@ -256,6 +306,46 @@ export default function ParentDashboard() {
               </Badge>
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="bg-white/80 backdrop-blur-sm">
+        <CardHeader>
+          <CardTitle>Online Class Attendance</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {onlineClassHistory.length > 0 ? (
+            onlineClassHistory.map((item) => (
+              <div key={item.id} className="rounded-xl border border-slate-200 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900">{item.topic}</p>
+                    <p className="text-sm text-slate-500">{item.subject}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Badge
+                      className={
+                        item.status === "present"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : item.status === "late"
+                            ? "bg-amber-100 text-amber-700"
+                            : item.status === "absent"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-slate-100 text-slate-700"
+                      }
+                    >
+                      {item.status}
+                    </Badge>
+                    <Badge className={item.recordingAvailable ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-700"}>
+                      {item.recordingAvailable ? "Recording ready" : "No recording"}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="text-sm text-slate-500">No online class attendance has been recorded for your child yet.</p>
+          )}
         </CardContent>
       </Card>
 

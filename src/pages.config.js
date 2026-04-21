@@ -64,6 +64,8 @@ const Gradebook = lazy(() => import('./pages/Gradebook'));
 const Home = lazy(() => import('./pages/Home'));
 const IntegrationCenter = lazy(() => import('./pages/IntegrationCenter'));
 const Login = lazy(() => import('./pages/Login'));
+const LiveClasses = lazy(() => import('./pages/LiveClasses'));
+const LiveSessions = lazy(() => import('./pages/LiveSessions'));
 const Messages = lazy(() => import('./pages/Messages'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const ParentLogin = lazy(() => import('./pages/ParentLogin'));
@@ -73,6 +75,7 @@ const ParentDashboard = lazy(() => import('./pages/ParentDashboard'));
 const ParentGrades = lazy(() => import('./pages/ParentGrades'));
 const Profile = lazy(() => import('./pages/Profile'));
 const ProgressReports = lazy(() => import('./pages/ProgressReports'));
+const ScheduleClass = lazy(() => import('./pages/ScheduleClass'));
 const StudentLogin = lazy(() => import('./pages/StudentLogin'));
 const StudyMaterials = lazy(() => import('./pages/StudyMaterials'));
 const StudyPlanner = lazy(() => import('./pages/StudyPlanner'));
@@ -102,6 +105,8 @@ export const PAGES = {
     "Home": Home,
     "IntegrationCenter": IntegrationCenter,
     "Login": Login,
+    "LiveClasses": LiveClasses,
+    "LiveSessions": LiveSessions,
     "Messages": Messages,
     "Notifications": Notifications,
     "ParentLogin": ParentLogin,
@@ -111,6 +116,7 @@ export const PAGES = {
     "ParentGrades": ParentGrades,
     "Profile": Profile,
     "ProgressReports": ProgressReports,
+    "ScheduleClass": ScheduleClass,
     "StudentLogin": StudentLogin,
     "StudyMaterials": StudyMaterials,
     "StudyPlanner": StudyPlanner,

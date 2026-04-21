@@ -393,11 +393,11 @@ export function normalizeDeviceCaptureEvent(body = {}) {
   };
 }
 
-function hasSupabaseServerAccess() {
+export function hasSupabaseServerAccess() {
   return Boolean((env("SUPABASE_URL") || env("VITE_SUPABASE_URL")) && env("SUPABASE_SERVICE_ROLE_KEY"));
 }
 
-function createSupabaseAdminClient() {
+export function createSupabaseAdminClient() {
   const url = requireValue(
     env("SUPABASE_URL") || env("VITE_SUPABASE_URL"),
     "Supabase URL is not configured for server-side attendance persistence."

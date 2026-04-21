@@ -72,6 +72,10 @@ export default defineConfig({
         target: "http://localhost:8787",
         changeOrigin: true,
       },
+      "/api/live-classes": {
+        target: "http://localhost:8787",
+        changeOrigin: true,
+      },
     },
   },
 });

@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { 
   Sparkles, BookOpen, CreditCard, FileText, 
-  Brain, Star, Trash2, Eye, Clock
+  Brain, Star, Trash2, Eye, Clock, Video
 } from "lucide-react";
 import MaterialGenerator from "../components/materials/MaterialGenerator";
 import StudyGuideView from "../components/materials/StudyGuideView";
@@ -15,6 +15,7 @@ import FlashcardsView from "../components/materials/FlashcardsView";
 import QuizView from "../components/materials/QuizView";
 import { format } from "date-fns";
 import { useAuth } from "@/lib/AuthContext";
+import { filterLiveClassesForRole, formatLiveClassDateTime, hasRecording, sortLiveClassesByStart } from "@/lib/liveClasses";
 
 function getHiddenMaterialsKey(email) {
   return `edutrackx_hidden_study_materials_${email || "student"}`;
@@ -81,6 +82,18 @@ export default function StudyMaterials() {
   const { data: materials = [] } = useQuery({
     queryKey: ['study-materials'],
     queryFn: () => entities.StudyMaterial.list('-created_date'),
+    initialData: [],
+  });
+
+  const { data: enrollments = [] } = useQuery({
+    queryKey: ['enrollments'],
+    queryFn: () => entities.Enrollment.list(),
+    initialData: [],
+  });
+
+  const { data: liveClasses = [] } = useQuery({
+    queryKey: ['live-classes'],
+    queryFn: () => entities.LiveClass.list('-created_date'),
     initialData: [],
   });
 
@@ -154,6 +167,15 @@ export default function StudyMaterials() {
   const filteredMaterials = filterType === "all"
     ? visibleMaterials
     : visibleMaterials.filter(m => m.type === filterType);
+  const recordingMaterials = sortLiveClassesByStart(
+    filterLiveClassesForRole({
+      liveClasses,
+      role: user?.role,
+      user,
+      subjects,
+      enrollments,
+    }).filter((liveClass) => hasRecording(liveClass))
+  ).reverse();
 
   const materialCounts = {
     all: visibleMaterials.length,
@@ -250,6 +272,32 @@ export default function StudyMaterials() {
       </Card>
 
       {/* Materials Grid */}
+      {recordingMaterials.length > 0 ? (
+        <Card className="bg-white/80 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Video className="w-5 h-5 text-blue-600" />
+              Class Recordings
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 md:grid-cols-2">
+            {recordingMaterials.slice(0, 6).map((recording) => (
+              <div key={recording.id} className="rounded-xl border border-slate-200 p-4">
+                <p className="font-semibold text-slate-900">{recording.topic || recording.subject_name || "Class Recording"}</p>
+                <p className="mt-1 text-sm text-slate-500">{recording.subject_name || "Subject"}</p>
+                <p className="mt-2 text-sm text-slate-500">{formatLiveClassDateTime(recording)}</p>
+                <Button asChild variant="outline" className="mt-4 w-full">
+                  <a href={recording.recording_url} target="_blank" rel="noreferrer">
+                    <Eye className="w-4 h-4 mr-2" />
+                    Watch Recording
+                  </a>
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+
       {filteredMaterials.length === 0 ? (
         <Card className="p-12 text-center">
           <Sparkles className="w-16 h-16 mx-auto mb-4 text-purple-400" />

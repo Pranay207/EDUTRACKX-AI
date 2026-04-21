@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import StatsCard from "@/components/dashboard/StatsCard";
+import UpcomingLiveClassBanner from "@/components/live-classes/UpcomingLiveClassBanner";
 import { useAuth } from "@/lib/AuthContext";
 import {
   buildClassAverageBySubject,
@@ -32,6 +33,7 @@ import {
   normalizeId,
   useAcademicEntities,
 } from "@/lib/portalData";
+import { filterLiveClassesForRole, getUpcomingLiveClass } from "@/lib/liveClasses";
 import {
   buildParentMessageDraft,
   buildClassPerformanceTimeline,
@@ -168,6 +170,11 @@ export default function TeacherDashboard() {
     queryFn: () => entities.TeacherIntervention.list("-created_date"),
     initialData: [],
   });
+  const { data: liveClasses = [] } = useQuery({
+    queryKey: ["live-classes"],
+    queryFn: () => entities.LiveClass.list("-created_date"),
+    initialData: [],
+  });
 
   const sendParentMessageMutation = useMutation({
     mutationFn: (payload) => entities.ParentCommunicationLog.create(payload),
@@ -198,6 +205,21 @@ export default function TeacherDashboard() {
   const scopedInterventions = teacherInterventions
     .filter((row) => String(row.teacher_email || row.created_by || "").toLowerCase() === String(user?.email || "").toLowerCase())
     .slice(0, 6);
+  const teacherLiveClasses = useMemo(
+    () =>
+      filterLiveClassesForRole({
+        liveClasses,
+        role: "teacher",
+        user,
+        subjects,
+        enrollments,
+      }),
+    [liveClasses, user, subjects, enrollments]
+  );
+  const upcomingLiveClass = useMemo(
+    () => getUpcomingLiveClass(teacherLiveClasses, new Date()),
+    [teacherLiveClasses]
+  );
 
   const parentDraft = selectedAction
     ? buildParentMessageDraft(selectedAction.student, parentEmail, selectedAction.topConcern)
@@ -223,6 +245,16 @@ export default function TeacherDashboard() {
           Intervention-ready overview with remedial groups, topic mastery, parent outreach, and class insight signals.
         </p>
       </div>
+
+      {upcomingLiveClass ? (
+        <UpcomingLiveClassBanner
+          liveClass={upcomingLiveClass}
+          title="Your next online class"
+          description="Start it from Live Sessions and students will see the join flow automatically."
+          actionLabel="Open Live Sessions"
+          actionUrl="/livesessions"
+        />
+      ) : null}
 
       <Card className="border-blue-200 bg-gradient-to-r from-blue-50 to-indigo-50">
         <CardContent className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
