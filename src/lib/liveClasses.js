@@ -293,3 +293,12 @@ export function buildVirtualClassroomUrl(liveClass = {}) {
   const query = new URLSearchParams({ class_id: classId });
   return `${createPageUrl("VirtualClassroom")}?${query.toString()}`;
 }
+
+export function findLiveClassById(liveClasses = [], liveClassId = "") {
+  const targetId = normalizeId(liveClassId);
+  if (!targetId) {
+    return null;
+  }
+
+  return liveClasses.find((liveClass) => normalizeId(liveClass.id) === targetId) || null;
+}

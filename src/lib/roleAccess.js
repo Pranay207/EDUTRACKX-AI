@@ -29,6 +29,8 @@ export const PAGE_ROLE_ACCESS = {
   Notifications: ["student", "teacher", "parent", "admin"],
   Profile: ["student", "teacher", "parent", "admin"],
   VirtualClassroom: ["student", "teacher", "parent", "admin"],
+  ScheduleClass: ["teacher", "admin"],
+  LiveSessions: ["teacher", "admin"],
   TeacherDashboard: ["teacher", "admin"],
   TeacherStudents: ["teacher", "admin"],
   TeacherMarks: ["teacher", "admin"],

@@ -3,6 +3,7 @@ import { supabaseApi } from "@/api";
 import { getOfflineQueueCount, subscribeOfflineQueue } from "@/lib/offlineSync";
 
 const PWA_STATUS_EVENT = "edutrackx:pwa-status";
+const PWA_CACHE_PREFIX = "edutrackx-";
 
 let deferredInstallPrompt = null;
 let serviceWorkerRegistration = null;
@@ -27,12 +28,47 @@ function emitPwaStatus() {
   window.dispatchEvent(new CustomEvent(PWA_STATUS_EVENT));
 }
 
+export async function clearPwaArtifacts() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  if ("serviceWorker" in navigator) {
+    try {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+    } catch (error) {
+      console.warn("Failed to clear service worker registrations:", error);
+    }
+  }
+
+  if ("caches" in window) {
+    try {
+      const cacheKeys = await caches.keys();
+      await Promise.all(cacheKeys.filter((key) => key.startsWith(PWA_CACHE_PREFIX)).map((key) => caches.delete(key)));
+    } catch (error) {
+      console.warn("Failed to clear PWA caches:", error);
+    }
+  }
+
+  deferredInstallPrompt = null;
+  serviceWorkerRegistration = null;
+  emitPwaStatus();
+}
+
 export function registerPwaFeatures() {
   if (typeof window === "undefined" || pwaRegistered) {
     return;
   }
 
   pwaRegistered = true;
+
+  if (import.meta.env.DEV) {
+    clearPwaArtifacts().catch((error) => {
+      console.warn("Failed to reset development PWA state:", error);
+    });
+    return;
+  }
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();

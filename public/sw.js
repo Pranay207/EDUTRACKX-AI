@@ -1,5 +1,5 @@
-const SHELL_CACHE = "edutrackx-shell-v1";
-const RUNTIME_CACHE = "edutrackx-runtime-v1";
+const SHELL_CACHE = "edutrackx-shell-v2";
+const RUNTIME_CACHE = "edutrackx-runtime-v2";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   "/",
@@ -66,17 +66,13 @@ self.addEventListener("fetch", (event) => {
 
   if (isAppAsset || requestUrl.pathname.endsWith(".webmanifest")) {
     event.respondWith(
-      caches.match(event.request).then((cachedResponse) => {
-        const networkFetch = fetch(event.request)
-          .then((response) => {
-            const cloned = response.clone();
-            caches.open(RUNTIME_CACHE).then((cache) => cache.put(event.request, cloned));
-            return response;
-          })
-          .catch(() => cachedResponse);
-
-        return cachedResponse || networkFetch;
-      })
+      fetch(event.request)
+        .then((response) => {
+          const cloned = response.clone();
+          caches.open(RUNTIME_CACHE).then((cache) => cache.put(event.request, cloned));
+          return response;
+        })
+        .catch(async () => caches.match(event.request))
     );
   }
 });

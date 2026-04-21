@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -33,13 +33,6 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/AuthContext";
 import { getVisibleNotifications, readNotificationReads } from "@/lib/communication";
-import { listFeeInvoices } from "@/lib/fees";
-import {
-  getAssignmentReminderCandidates,
-  getFeeReminderCandidates,
-  getLiveClassAutomationTargets,
-  runSchoolAutomationSuite,
-} from "@/lib/automation";
 import PwaControls from "@/components/pwa/PwaControls";
 
 const studentNavItems = [
@@ -118,9 +111,7 @@ export default function Layout({ children, currentPageName }) {
   const { user, logout } = useAuth();
   const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [workflowNow, setWorkflowNow] = useState(() => new Date());
-  const workflowRunRef = useRef("");
-  const workflowInFlightRef = useRef(false);
+  const navScrollRef = useRef(null);
 
   const role = user?.role || "student";
   const roleLabel = role === "student" ? "user" : role;
@@ -142,36 +133,6 @@ export default function Layout({ children, currentPageName }) {
     initialData: [],
     enabled: Boolean(user),
   });
-  const { data: liveClasses = [] } = useQuery({
-    queryKey: ["live-classes"],
-    queryFn: () => entities.LiveClass.list("-created_date"),
-    initialData: [],
-    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
-  });
-  const { data: classAttendance = [] } = useQuery({
-    queryKey: ["class-attendance"],
-    queryFn: () => entities.ClassAttendance.list("-created_date"),
-    initialData: [],
-    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
-  });
-  const { data: assignments = [] } = useQuery({
-    queryKey: ["assignments"],
-    queryFn: () => entities.Assignment.list("-due_date"),
-    initialData: [],
-    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
-  });
-  const { data: deliveryLogs = [] } = useQuery({
-    queryKey: ["notification-delivery-log"],
-    queryFn: () => entities.NotificationDeliveryLog.list("-created_date"),
-    initialData: [],
-    enabled: Boolean(user) && (role === "teacher" || role === "admin"),
-  });
-  const { data: feeInvoices = [] } = useQuery({
-    queryKey: ["fee-invoices"],
-    queryFn: listFeeInvoices,
-    initialData: [],
-    enabled: Boolean(user) && role === "admin",
-  });
   const visibleNotifications = getVisibleNotifications({ notifications, user, enrollments, subjects });
   const unreadCount = visibleNotifications.filter((notification) => !readNotificationReads(user?.email).includes(notification.id)).length;
   const navItems =
@@ -179,151 +140,24 @@ export default function Layout({ children, currentPageName }) {
       ? teacherNavItems
       : role === "parent"
         ? parentNavItems
-        : role === "admin"
-          ? adminNavItems
-          : studentNavItems;
-
-  const automationSnapshot = useMemo(() => {
-    const canSyncWorkflow = Boolean(user) && (role === "teacher" || role === "admin");
-    if (!canSyncWorkflow) {
-      return {
-        hasWork: false,
-        signature: "",
-      };
-    }
-
-    const liveClassTargets = getLiveClassAutomationTargets({
-      liveClasses,
-      now: workflowNow,
-    });
-    const assignmentTargets = getAssignmentReminderCandidates({
-      assignments,
-      type: "all",
-      now: workflowNow,
-    });
-    const feeTargets =
-      role === "admin"
-        ? getFeeReminderCandidates({
-            invoices: feeInvoices,
-            now: workflowNow,
-          })
-        : [];
-
-    const attendanceSignature = classAttendance
-      .map((entry) =>
-        [
-          entry.id,
-          entry.class_id,
-          entry.student_id || entry.student_email,
-          String(entry.status || "").toLowerCase(),
-          entry.joined_at || "",
-        ].join(":")
-      )
-      .join("|");
-    const enrollmentSignature = enrollments
-      .map((enrollment) =>
-        [
-          enrollment.id,
-          enrollment.subject_id,
-          enrollment.student_id || enrollment.student_email,
-          String(enrollment.status || "").toLowerCase(),
-        ].join(":")
-      )
-      .join("|");
-
-    const liveClassSignature = [
-      ...liveClassTargets.reminderTargets.map((liveClass) => `reminder:${String(liveClass.id || "")}`),
-      ...liveClassTargets.endedClasses.map((liveClass) => `ended:${String(liveClass.id || "")}`),
-    ].join(",");
-    const assignmentSignature = assignmentTargets
-      .map((assignment) => `${String(assignment.id || "")}:${String(assignment.reminder_kind || "")}`)
-      .join(",");
-    const feeSignature = feeTargets.map((invoice) => String(invoice.id || "")).join(",");
-
-    return {
-      hasWork:
-        liveClassTargets.reminderTargets.length > 0 ||
-        liveClassTargets.endedClasses.length > 0 ||
-        assignmentTargets.length > 0 ||
-        feeTargets.length > 0,
-      signature: [liveClassSignature, assignmentSignature, feeSignature, attendanceSignature, enrollmentSignature, workflowNow.getTime()].join("|"),
-    };
-  }, [assignments, classAttendance, enrollments, feeInvoices, liveClasses, role, user, workflowNow]);
+      : role === "admin"
+        ? adminNavItems
+        : studentNavItems;
 
   useEffect(() => {
-    if (!user || (role !== "teacher" && role !== "admin")) {
-      return undefined;
+    const container = navScrollRef.current;
+    if (!container) {
+      return;
     }
 
-    const tick = () => setWorkflowNow(new Date());
-    const intervalId = window.setInterval(tick, 60 * 1000);
-    window.addEventListener("focus", tick);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", tick);
-    };
-  }, [role, user]);
-
-  useEffect(() => {
-    if (!automationSnapshot.signature) {
-      workflowRunRef.current = "";
-      return undefined;
+    const activeItem = container.querySelector('[data-nav-active="true"]');
+    if (activeItem) {
+      activeItem.scrollIntoView({
+        block: "nearest",
+        behavior: "smooth",
+      });
     }
-
-    if (workflowInFlightRef.current) {
-      return undefined;
-    }
-
-    if (workflowRunRef.current === automationSnapshot.signature) {
-      return undefined;
-    }
-
-    workflowRunRef.current = automationSnapshot.signature;
-    workflowInFlightRef.current = true;
-    let cancelled = false;
-
-    const syncWorkflow = async () => {
-      try {
-        if (!automationSnapshot.hasWork) {
-          return;
-        }
-
-        const result = await runSchoolAutomationSuite({
-          liveClasses,
-          assignments,
-          invoices: feeInvoices,
-          enrollments,
-          classAttendance,
-          deliveryLogs,
-          createdBy: user?.email || "",
-          now: workflowNow,
-          runFees: role === "admin",
-        });
-
-        if (!cancelled && result.totals.actions > 0) {
-          queryClient.invalidateQueries({ queryKey: ["live-classes"] });
-          queryClient.invalidateQueries({ queryKey: ["class-attendance"] });
-          queryClient.invalidateQueries({ queryKey: ["attendance"] });
-          queryClient.invalidateQueries({ queryKey: ["system-notifications"] });
-          queryClient.invalidateQueries({ queryKey: ["parent-communication-log"] });
-          queryClient.invalidateQueries({ queryKey: ["study-materials"] });
-          queryClient.invalidateQueries({ queryKey: ["notification-delivery-log"] });
-          queryClient.invalidateQueries({ queryKey: ["fee-invoices"] });
-        }
-      } catch (error) {
-        console.warn("Automation sweep failed", error);
-      } finally {
-        workflowInFlightRef.current = false;
-      }
-    };
-
-    syncWorkflow();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [assignments, classAttendance, deliveryLogs, feeInvoices, liveClasses, queryClient, role, user, workflowNow, automationSnapshot.hasWork, automationSnapshot.signature]);
+  }, [currentPageName]);
 
   if (
     currentPageName === "Welcome" ||
@@ -355,11 +189,11 @@ export default function Layout({ children, currentPageName }) {
       </div>
 
       <aside
-        className={`fixed left-0 top-0 z-40 h-full w-72 border-r border-slate-200 bg-white/80 backdrop-blur-xl transition-transform duration-300 ${
+        className={`fixed left-0 top-0 z-40 flex h-full w-72 flex-col border-r border-slate-200 bg-white/80 backdrop-blur-xl transition-transform duration-300 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         } lg:translate-x-0`}
       >
-        <div className="border-b border-slate-200 p-6">
+        <div className="shrink-0 border-b border-slate-200 p-6">
           <div className="mb-4 flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 shadow-lg">
               <GraduationCap className="h-7 w-7 text-white" />
@@ -390,7 +224,7 @@ export default function Layout({ children, currentPageName }) {
           <PwaControls />
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-4">
+        <nav ref={navScrollRef} className="edutrackx-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth p-4">
           <div className="space-y-1">
             {navItems.map((item) => {
               const isActive = location.pathname === item.url;
@@ -399,6 +233,7 @@ export default function Layout({ children, currentPageName }) {
                   key={item.title}
                   to={item.url}
                   onClick={() => setMobileMenuOpen(false)}
+                  data-nav-active={isActive ? "true" : "false"}
                   className={`flex items-center gap-3 rounded-xl px-4 py-3 transition-all duration-200 ${
                     isActive
                       ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/30"
@@ -416,7 +251,7 @@ export default function Layout({ children, currentPageName }) {
           </div>
         </nav>
 
-        <div className="border-t border-slate-200 p-4">
+        <div className="shrink-0 border-t border-slate-200 p-4">
           {user ? (
             <div className="mb-3 flex items-center gap-3">
               <Avatar className="h-10 w-10 bg-gradient-to-br from-blue-600 to-indigo-600">

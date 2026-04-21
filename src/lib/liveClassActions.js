@@ -58,7 +58,7 @@ function buildAttendanceRecordPayload({ liveClass, student, status, joinedAt, ca
 }
 
 function buildClassNotificationMessage(liveClass = {}) {
-  return `${liveClass.subject_name || "Class"}: ${liveClass.topic || "Online session"} is scheduled for ${formatLiveClassDateTime(liveClass)}. Open the EduTrackX Virtual Classroom to join on time.`;
+  return `${liveClass.subject_name || "Class"}: ${liveClass.topic || "Online session"} is scheduled for ${formatLiveClassDateTime(liveClass)}. Check your EduTrackX dashboard and tap Join Class to enter the Virtual Classroom.`;
 }
 
 function buildReminderMessage(liveClass = {}) {

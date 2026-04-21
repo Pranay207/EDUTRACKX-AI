@@ -158,3 +158,30 @@ button:focus-visible {
   }
 }
 
+@layer utilities {
+  .edutrackx-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(59, 130, 246, 0.85) rgba(148, 163, 184, 0.16);
+    scrollbar-gutter: stable;
+  }
+
+  .edutrackx-scrollbar::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .edutrackx-scrollbar::-webkit-scrollbar-track {
+    background: rgba(148, 163, 184, 0.12);
+    border-radius: 9999px;
+  }
+
+  .edutrackx-scrollbar::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(37, 99, 235, 0.95), rgba(79, 70, 229, 0.95));
+    border: 2px solid rgba(255, 255, 255, 0.75);
+    border-radius: 9999px;
+  }
+
+  .edutrackx-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, rgba(29, 78, 216, 1), rgba(67, 56, 202, 1));
+  }
+}
+

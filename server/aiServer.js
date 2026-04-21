@@ -22,6 +22,12 @@ if (!process.env.GEMINI_API_KEY) {
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const FALLBACK_MODEL_NAMES = String(process.env.GEMINI_MODEL_FALLBACKS || "")
+  .split(",")
+  .map((value) => String(value || "").trim())
+  .filter(Boolean);
+const GEMINI_MAX_ATTEMPTS = Math.max(1, Number(process.env.GEMINI_MAX_ATTEMPTS || 3));
+const GEMINI_RETRY_DELAY_MS = Math.max(100, Number(process.env.GEMINI_RETRY_DELAY_MS || 800));
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || "";
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || "";
 const RAZORPAY_COMPANY_NAME = process.env.RAZORPAY_COMPANY_NAME || "EduTrackX";
@@ -40,6 +46,43 @@ function buildSchemaInstruction(schema) {
   return `Return only valid JSON that matches this schema exactly:\n${JSON.stringify(schema, null, 2)}`;
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function normalizeModelCandidates() {
+  return [MODEL_NAME, ...FALLBACK_MODEL_NAMES].filter((value, index, array) => value && array.indexOf(value) === index);
+}
+
+function getGeminiStatusCode(error) {
+  const status = Number(error?.status || error?.response?.status || error?.cause?.status || 0);
+  return Number.isFinite(status) ? status : 0;
+}
+
+function isRetryableGeminiError(error) {
+  const status = getGeminiStatusCode(error);
+  const message = String(error?.message || "").toLowerCase();
+
+  return (
+    status === 429 ||
+    status === 503 ||
+    status >= 500 ||
+    message.includes("high demand") ||
+    message.includes("service unavailable") ||
+    message.includes("temporarily unavailable")
+  );
+}
+
+function getGeminiErrorResponse(error, fallbackMessage) {
+  const retryable = isRetryableGeminiError(error);
+  return {
+    status: retryable ? 503 : getGeminiStatusCode(error) || 500,
+    message: retryable
+      ? "AI service is temporarily busy. Please try again in a few seconds."
+      : error?.message || fallbackMessage,
+  };
+}
+
 function stripCodeFences(text) {
   return text
     .replace(/^```json\s*/i, "")
@@ -48,9 +91,9 @@ function stripCodeFences(text) {
     .trim();
 }
 
-function createModel(systemPrompt, generationConfig = {}) {
+function createModel({ modelName = MODEL_NAME, systemPrompt, generationConfig = {} } = {}) {
   return genAI.getGenerativeModel({
-    model: MODEL_NAME,
+    model: modelName,
     ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
     generationConfig: {
       temperature: 0.2,
@@ -64,19 +107,49 @@ async function getResponseText(result) {
   return response.text();
 }
 
-async function createStructuredResponse({ prompt, schema, systemPrompt, inlineData }) {
-  const model = createModel(systemPrompt, {
-    responseMimeType: "application/json",
-  });
-
+async function generateGeminiContent({ prompt, systemPrompt, generationConfig = {}, inlineData }) {
   const parts = [
     {
-      text: `${prompt}\n\n${buildSchemaInstruction(schema)}`,
+      text: prompt,
     },
     ...(inlineData ? [inlineData] : []),
   ];
 
-  const result = await model.generateContent(parts);
+  let lastError = null;
+
+  for (const modelName of normalizeModelCandidates()) {
+    const model = createModel({
+      modelName,
+      systemPrompt,
+      generationConfig,
+    });
+
+    for (let attempt = 1; attempt <= GEMINI_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        return await model.generateContent(parts);
+      } catch (error) {
+        lastError = error;
+        if (!isRetryableGeminiError(error) || attempt === GEMINI_MAX_ATTEMPTS) {
+          break;
+        }
+
+        await sleep(GEMINI_RETRY_DELAY_MS * attempt);
+      }
+    }
+  }
+
+  throw lastError || new Error("Gemini request failed.");
+}
+
+async function createStructuredResponse({ prompt, schema, systemPrompt, inlineData }) {
+  const result = await generateGeminiContent({
+    prompt: `${prompt}\n\n${buildSchemaInstruction(schema)}`,
+    systemPrompt,
+    generationConfig: {
+      responseMimeType: "application/json",
+    },
+    inlineData,
+  });
   const rawText = stripCodeFences(await getResponseText(result));
 
   if (!rawText) {
@@ -87,8 +160,11 @@ async function createStructuredResponse({ prompt, schema, systemPrompt, inlineDa
 }
 
 async function createTextResponse({ prompt, systemPrompt }) {
-  const model = createModel(systemPrompt, { temperature: 0.4 });
-  const result = await model.generateContent(prompt);
+  const result = await generateGeminiContent({
+    prompt,
+    systemPrompt,
+    generationConfig: { temperature: 0.4 },
+  });
 
   return (await getResponseText(result)).trim();
 }
@@ -165,6 +241,22 @@ function verifyRazorpayWebhookSignature(rawBody, signature) {
 
 app.get("/api/ai/health", (_req, res) => {
   res.json({ ok: true });
+});
+
+app.get("/", (_req, res) => {
+  const frontendUrl = String(process.env.FRONTEND_URL || "").trim();
+  if (frontendUrl) {
+    return res.redirect(302, frontendUrl);
+  }
+
+  res.status(200).json({
+    ok: true,
+    service: "EduTrackX AI server",
+    message: "This server only handles API requests. Open the EduTrackX frontend in the Vite app or deployed site.",
+    frontend: "http://localhost:5173",
+    aiPort: port,
+    routes: ["/api/ai/health", "/api/ai/structured", "/api/ai/text", "/api/ai/extract-file"],
+  });
 });
 
 app.get("/api/payments/razorpay/config", (_req, res) => {
@@ -403,7 +495,8 @@ app.post("/api/ai/structured", async (req, res) => {
     return res.json({ result });
   } catch (error) {
     console.error("Structured AI error:", error);
-    return res.status(500).json({ error: error.message || "Structured AI request failed." });
+    const response = getGeminiErrorResponse(error, "Structured AI request failed.");
+    return res.status(response.status).json({ error: response.message });
   }
 });
 
@@ -419,7 +512,8 @@ app.post("/api/ai/text", async (req, res) => {
     return res.json({ result });
   } catch (error) {
     console.error("Text AI error:", error);
-    return res.status(500).json({ error: error.message || "Text AI request failed." });
+    const response = getGeminiErrorResponse(error, "Text AI request failed.");
+    return res.status(response.status).json({ error: response.message });
   }
 });
 
@@ -448,7 +542,8 @@ app.post("/api/ai/extract-file", upload.single("file"), async (req, res) => {
     return res.json({ result, status: "success", output: result });
   } catch (error) {
     console.error("File extraction error:", error);
-    return res.status(500).json({ error: error.message || "File extraction failed." });
+    const response = getGeminiErrorResponse(error, "File extraction failed.");
+    return res.status(response.status).json({ error: response.message });
   }
 });
 

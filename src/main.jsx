@@ -2,7 +2,11 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from '@/App.jsx'
 import '@/index.css'
-import { registerPwaFeatures } from "@/lib/pwa";
+import { clearPwaArtifacts, registerPwaFeatures } from "@/lib/pwa";
+
+if (import.meta.env.DEV) {
+  await clearPwaArtifacts();
+}
 
 registerPwaFeatures();
 

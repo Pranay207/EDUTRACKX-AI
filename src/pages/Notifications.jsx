@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BellRing, CheckCheck, Mail, MessageSquareShare, Smartphone } from "lucide-react";
+import { BellRing, CheckCheck, Mail, MessageSquareShare, Smartphone, Video } from "lucide-react";
+import { Link } from "react-router-dom";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { useAcademicEntities } from "@/lib/portalData";
@@ -9,6 +10,7 @@ import {
   markNotificationRead,
   readNotificationReads,
 } from "@/lib/communication";
+import { buildVirtualClassroomUrl, findLiveClassById, getLiveClassRuntimeStatus } from "@/lib/liveClasses";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +31,16 @@ export default function Notifications() {
     queryKey: ["system-notifications"],
     queryFn: () => entities.SystemNotification.list("-created_date"),
     initialData: [],
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: true,
+  });
+
+  const { data: liveClasses = [] } = useQuery({
+    queryKey: ["live-classes"],
+    queryFn: () => entities.LiveClass.list("-created_date"),
+    initialData: [],
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: true,
   });
 
   const visibleNotifications = useMemo(
@@ -89,6 +101,9 @@ export default function Notifications() {
             visibleNotifications.map((notification) => {
               const isRead = readIds.includes(notification.id);
               const ChannelIcon = getChannelIcon(String(notification.channel || "in_app").toLowerCase());
+              const liveClass = findLiveClassById(liveClasses, notification.live_class_id);
+              const runtimeStatus = liveClass ? getLiveClassRuntimeStatus(liveClass, new Date()) : null;
+              const canJoinLiveClass = Boolean(liveClass) && (runtimeStatus === "scheduled" || runtimeStatus === "live");
 
               return (
                 <div
@@ -111,6 +126,39 @@ export default function Notifications() {
                           </Badge>
                         </div>
                         <p className="mt-2 text-sm leading-6 text-slate-600">{notification.message || notification.body}</p>
+                        {liveClass ? (
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <Badge className="bg-indigo-100 text-indigo-700">Live Class</Badge>
+                            <Badge className="bg-slate-100 text-slate-700">{runtimeStatus || "scheduled"}</Badge>
+                            <p className="text-xs text-slate-400">
+                              {liveClass.subject_name || "Class"} - {liveClass.topic || "Online session"}
+                            </p>
+                          </div>
+                        ) : null}
+                        {canJoinLiveClass ? (
+                          <div className="mt-4 flex flex-wrap gap-3">
+                            <Button asChild>
+                              <Link
+                                to={buildVirtualClassroomUrl(liveClass)}
+                                onClick={() => {
+                                  markNotificationRead(user?.email, notification.id);
+                                  setRefreshKey((value) => value + 1);
+                                }}
+                              >
+                                <Video className="mr-2 h-4 w-4" />
+                                Join Class
+                              </Link>
+                            </Button>
+                            {String(liveClass.meeting_link || "").trim() && runtimeStatus === "live" ? (
+                              <Button asChild variant="outline">
+                                <a href={liveClass.meeting_link} target="_blank" rel="noreferrer">
+                                  <Video className="mr-2 h-4 w-4" />
+                                  Quick Join
+                                </a>
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
                         <p className="mt-2 text-xs text-slate-400">
                           {new Date(notification.created_date || notification.updated_date || Date.now()).toLocaleString()}
                         </p>

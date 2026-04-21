@@ -19,12 +19,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   AlertCircle,
   BookOpen,
+  BellRing,
   Calendar,
   ClipboardList,
   Clock,
   GraduationCap,
   ShieldAlert,
   TrendingUp,
+  Video,
   Users,
 } from "lucide-react";
 
@@ -41,8 +43,16 @@ import PointsWidget from "../components/gamification/PointsWidget";
 import AchievementUnlock from "../components/gamification/AchievementUnlock";
 import { checkAchievements } from "../components/gamification/GamificationHooks";
 import UpcomingLiveClassBanner from "@/components/live-classes/UpcomingLiveClassBanner";
+import { getVisibleNotifications, markNotificationRead, readNotificationReads } from "@/lib/communication";
 import { buildSubjectRiskProfiles } from "@/lib/academicIntelligence";
-import { buildVirtualClassroomUrl, filterLiveClassesForRole, getUpcomingLiveClass } from "@/lib/liveClasses";
+import {
+  buildVirtualClassroomUrl,
+  findLiveClassById,
+  filterLiveClassesForRole,
+  formatLiveClassDateTime,
+  getLiveClassRuntimeStatus,
+  getUpcomingLiveClass,
+} from "@/lib/liveClasses";
 
 const FALLBACK_AI_MARKERS = [
   "This feature is running in Supabase compatibility mode",
@@ -267,6 +277,7 @@ export default function Dashboard() {
   const [analyzing, setAnalyzing] = useState(false);
   const [currentMotivation, setCurrentMotivation] = useState(null);
   const [unlockedAchievement, setUnlockedAchievement] = useState(null);
+  const [notificationRefreshKey, setNotificationRefreshKey] = useState(0);
 
   const { data: subjects = [] } = useQuery({
     queryKey: ["subjects"],
@@ -319,6 +330,16 @@ export default function Dashboard() {
     queryKey: ["live-classes"],
     queryFn: () => entities.LiveClass.list("-created_date"),
     initialData: [],
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: true,
+  });
+
+  const { data: systemNotifications = [] } = useQuery({
+    queryKey: ["system-notifications"],
+    queryFn: () => entities.SystemNotification.list("-created_date"),
+    initialData: [],
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: true,
   });
 
   const studentEmail = lower(user?.email);
@@ -383,6 +404,50 @@ export default function Dashboard() {
       }),
     [liveClasses, normalizedRole, user, subjects, enrollments]
   );
+  const visibleNotifications = useMemo(
+    () => getVisibleNotifications({ notifications: systemNotifications, user, enrollments, subjects }),
+    [enrollments, subjects, systemNotifications, user]
+  );
+  const readNotificationIds = useMemo(
+    () => readNotificationReads(user?.email),
+    [notificationRefreshKey, user?.email]
+  );
+  const liveClassAlerts = useMemo(() => {
+    const seenLiveClassIds = new Set();
+    return visibleNotifications
+      .filter((notification) => String(notification.live_class_id || "").trim())
+      .map((notification) => {
+        const liveClass = findLiveClassById(liveClasses, notification.live_class_id);
+        if (!liveClass) {
+          return null;
+        }
+
+        const runtimeStatus = getLiveClassRuntimeStatus(liveClass, new Date());
+        if (runtimeStatus !== "scheduled" && runtimeStatus !== "live") {
+          return null;
+        }
+
+        return { notification, liveClass, runtimeStatus };
+      })
+      .filter((entry) => {
+        if (!entry) return false;
+        if (readNotificationIds.includes(entry.notification.id)) return false;
+
+        const liveClassId = normalizeId(entry.liveClass.id);
+        if (seenLiveClassIds.has(liveClassId)) {
+          return false;
+        }
+
+        seenLiveClassIds.add(liveClassId);
+        return true;
+      })
+      .sort((left, right) =>
+        String(right.notification.created_date || right.notification.updated_date || "").localeCompare(
+          String(left.notification.created_date || left.notification.updated_date || "")
+        )
+      );
+  }, [liveClasses, readNotificationIds, visibleNotifications]);
+  const primaryLiveClassAlert = liveClassAlerts[0] || null;
   const upcomingLiveClass = useMemo(
     () => (isAdmin ? null : getUpcomingLiveClass(studentLiveClasses, new Date())),
     [isAdmin, studentLiveClasses]
@@ -565,6 +630,11 @@ export default function Dashboard() {
   const handleViewRiskDetails = async (alert) => {
     await entities.AIIntervention.update(alert.id, { is_read: true });
     window.location.href = createPageUrl("AIAssistant") + `?subject=${alert.subject_id}&intervention=${alert.id}`;
+  };
+
+  const handleMarkLiveClassNotificationRead = (notificationId) => {
+    markNotificationRead(user?.email, notificationId);
+    setNotificationRefreshKey((value) => value + 1);
   };
 
   const calculateGPA = () => {
@@ -983,6 +1053,50 @@ export default function Dashboard() {
           ) : null}
         </div>
 
+        {primaryLiveClassAlert ? (
+          <div className="mb-6">
+            <Card className="border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-sky-50 shadow-sm">
+              <CardContent className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-indigo-600">
+                    <BellRing className="h-4 w-4" />
+                    <span className="text-xs font-semibold uppercase tracking-[0.25em]">New class notification</span>
+                    {liveClassAlerts.length > 1 ? (
+                      <Badge className="bg-indigo-100 text-indigo-700">+{liveClassAlerts.length - 1} more</Badge>
+                    ) : null}
+                  </div>
+                  <div>
+                    <p className="text-lg font-semibold text-slate-900">
+                      {primaryLiveClassAlert.liveClass.subject_name || "Online class"} is ready to join
+                    </p>
+                    <p className="text-sm text-slate-600">
+                      {primaryLiveClassAlert.liveClass.topic || "Online session"} at{" "}
+                      {formatLiveClassDateTime(primaryLiveClassAlert.liveClass)}.
+                    </p>
+                    <p className="mt-1 text-sm text-slate-500">
+                      {primaryLiveClassAlert.notification.message || primaryLiveClassAlert.notification.body}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <Button asChild>
+                    <Link
+                      to={buildVirtualClassroomUrl(primaryLiveClassAlert.liveClass)}
+                      onClick={() => handleMarkLiveClassNotificationRead(primaryLiveClassAlert.notification.id)}
+                    >
+                      <Video className="mr-2 h-4 w-4" />
+                      Join Class
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link to={createPageUrl("Notifications")}>View Notifications</Link>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        ) : null}
+
         <div className="mb-6">
           <PointsWidget points={totalPoints} recentPoints={todayPoints} />
         </div>
@@ -1010,7 +1124,7 @@ export default function Dashboard() {
               liveClass={upcomingLiveClass}
               title="Upcoming online class"
               description="Enter the EduTrackX classroom hub and your attendance will be captured automatically."
-              actionLabel="Open Classroom"
+              actionLabel="Join Class"
               actionUrl={buildVirtualClassroomUrl(upcomingLiveClass)}
             />
           </div>
