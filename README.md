@@ -1,45 +1,80 @@
 # EduTrackX AI
 
-EduTrackX AI is a modern academic management platform for students, teachers, parents, and school administrators. It combines academic operations, communication workflows, attendance, fee tracking, documents, timetable management, live classes, and AI-assisted learning tools in a single web application.
+[![Frontend](https://img.shields.io/badge/frontend-React%20%2B%20Vite-61dafb?style=for-the-badge)](#tech-stack)
+[![Backend](https://img.shields.io/badge/backend-Node.js%20API-339933?style=for-the-badge)](#tech-stack)
+[![Database](https://img.shields.io/badge/database-Supabase-3ecf8e?style=for-the-badge)](#integrations)
+[![Status](https://img.shields.io/badge/status-production--ready-2563eb?style=for-the-badge)](#overview)
 
-The project is built as a Vite + React frontend with provider-ready backend endpoints for AI services, communication delivery, ERP/SIS sync, attendance capture, and payment workflows.
+EduTrackX AI is a multi-portal academic management platform built for students, teachers, parents, and administrators. It brings together attendance, marks, assignments, study tools, communication, live classes, documents, fee operations, and AI-assisted workflows in one unified application.
+
+This repository contains the full web platform, including the React frontend, local Node-based API server for development, and Vercel-ready serverless endpoints for production integrations.
 
 ## Overview
 
-EduTrackX is designed as a multi-portal education system:
+EduTrackX is designed to be the central operating system for an educational institution.
 
-- Student portal for grades, attendance, assignments, study planning, materials, AI assistance, and live classes
-- Teacher portal for attendance, marks, assignments, class scheduling, live session monitoring, and student oversight
-- Parent portal for attendance, grades, alerts, fees, live class visibility, and communication
-- Admin portal for institution-wide monitoring, integrations, communication workflows, documents, and operations
+- Students can manage grades, assignments, attendance, study plans, materials, and live classes
+- Teachers can manage attendance, marks, assignments, class scheduling, and student progress
+- Parents can track attendance, results, alerts, fees, and live class activity
+- Admins can monitor operations, manage documents, oversee integrations, and run institution-wide workflows
 
-## Core Features
+## Table of Contents
 
-- Role-based login flows for student, teacher, parent, and admin access
-- Dashboard experiences tailored to each role
-- Subject and marks management
-- Attendance management with teacher workflows and student visibility
-- QR and biometric-ready attendance capture APIs
-- Enrollments, terms, classes, and sections
-- Assignments, grading workflows, and AI auto-grading support
-- Study planner, study materials, and AI assistant tools
-- Timetable and live class scheduling
-- Virtual classroom and live session tracking
-- Parent alerts and communication records
-- Fee schedules, invoice tracking, and online payment integration paths
-- Document issuance and reporting workflows
-- PWA support for installability and offline-ready behavior
-- Integration center for provider readiness and communication operations
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Environment Setup](#environment-setup)
+- [Integrations](#integrations)
+- [Deployment](#deployment)
+- [Verification](#verification)
+- [Git Workflow](#git-workflow)
+- [License](#license)
 
-## AI and Automation
+## Features
 
-EduTrackX includes AI-assisted flows and production automation support:
+### Academic Management
 
-- AI study support and academic insights
-- AI-assisted grading and feedback workflows
+- Role-based portals for student, teacher, parent, and admin users
+- Subject and marks tracking
+- Gradebook and progress reporting
+- Timetable management
+- Terms, enrollments, classes, and sections
+- Document generation and document issuance workflows
+
+### Attendance
+
+- Teacher attendance editor
+- Student attendance visibility
+- Parent attendance visibility
+- QR and biometric-ready attendance capture endpoint
+- Live session attendance handling for online classes
+- Automated attendance-related alerts
+
+### Learning and Productivity
+
+- Assignments and submission workflows
+- AI auto-grading support
+- Study planner and study materials
+- AI assistant for academic support
+- Live classes and virtual classroom workflows
+
+### Communication and Operations
+
+- Notifications and messaging
+- Parent alert workflows
+- Fee scheduling and invoice tracking
+- Integration center for provider readiness and delivery channels
+- ERP/SIS sync support
+- PWA support and offline-aware behavior
+
+### AI and Automation
+
+- AI-assisted study and academic insights
+- AI grading workflows
 - Live class reminder and finalization automation
-- Assignment and attendance communication workflows
-- Provider fallback handling for Gemini-based AI services
+- Communication delivery automation
+- Gemini fallback handling for AI reliability
 
 ## Tech Stack
 
@@ -53,64 +88,70 @@ EduTrackX includes AI-assisted flows and production automation support:
 - TanStack Query
 - Recharts
 
-### Backend and Services
+### Backend and APIs
 
 - Node.js
-- Express-style API handlers for local development
+- Express-style local API server
 - Vercel serverless API routes
-- Supabase for auth, storage, and data access
-- Google Gemini API for AI features
-- Razorpay integration path for payments
-- Resend, Twilio, and WhatsApp Cloud API integration support
+- Supabase
+- Google Gemini API
+
+### External Service Support
+
+- WhatsApp Cloud API
+- Resend
+- Twilio
+- Razorpay
+- ERP/SIS provider APIs
 
 ## Project Structure
 
 ```text
 src/
   components/        Reusable UI and domain components
-  pages/             Route-level pages for each portal
-  lib/               Shared utilities, auth, automation, and app helpers
-  api/               Frontend API clients
-  pages.config.js    Auto-registered page configuration
+  pages/             Route-level screens and portals
+  lib/               Auth, helpers, automation, PWA, and shared logic
+  api/               Frontend-side API clients
+  pages.config.js    Auto-registered route configuration
 
 api/
   ai/                AI endpoints
-  integrations/      Communication, ERP, and attendance capture endpoints
+  integrations/      Communication, ERP, and attendance endpoints
   live-classes/      Automation endpoints
-  payments/          Razorpay-related endpoints
+  payments/          Payment-related endpoints
 
 public/
   sw.js              Service worker
 ```
 
-## Local Development
+## Getting Started
 
 ### Prerequisites
 
-- Node.js 18+ recommended
+- Node.js 18 or newer
 - npm
 
-### Install
+### Installation
 
 ```bash
 npm install
 ```
 
-### Run the project
+### Run in development
 
-Start both the frontend and local AI/API server:
+Run frontend and local API server together:
 
 ```bash
 npm run dev
 ```
 
-Run the frontend only:
+Run only the frontend:
 
 ```bash
 npm run dev:client
 ```
 
-Run the backend/API server only:
+Run only the API server:
 
 ```bash
 npm run dev:ai
@@ -128,70 +169,59 @@ npm run typecheck
 npm run preview
 ```
 
-## Environment Configuration
+## Environment Setup
 
-Project secrets should be stored in `.env` locally and in your deployment platform environment settings for production.
+Create a local `.env` file for development and configure the same values in your production environment where needed.
 
-Common categories used by this project:
+Typical configuration groups include:
 
-- Supabase configuration
-- Google Gemini API configuration
-- Google sign-in configuration through Supabase
-- Razorpay configuration
-- WhatsApp, Email, and SMS provider credentials
-- ERP/SIS API configuration
-- Attendance automation and device secrets
+- Supabase
+- Gemini AI
+- Google authentication via Supabase
+- Attendance automation secrets
+- Communication provider credentials
+- Payment provider credentials
+- ERP/SIS connection settings
 
-For production integration variables and examples, see [INTEGRATIONS_SETUP.md](</C:/Users/Shiva/Downloads/EDUTRACKX AI/INTEGRATIONS_SETUP.md>).
+For full provider setup details, see [INTEGRATIONS_SETUP.md](</C:/Users/Shiva/Downloads/EDUTRACKX AI/INTEGRATIONS_SETUP.md>).
+
+## Integrations
+
+EduTrackX includes production-ready integration paths for:
+
+- Supabase authentication, storage, and data access
+- Google Gemini AI services
+- WhatsApp Cloud API
+- Resend email delivery
+- Twilio SMS delivery
+- Razorpay payment workflows
+- ERP/SIS synchronization
+- QR and biometric attendance devices
 
 ## Deployment
 
-The project is configured for Vercel with a Vite frontend build and API routes under `api/`.
+The application is configured for Vercel with:
 
-### Production build
+- Vite frontend output
+- API routes under `api/`
+- SPA rewrites for client-side routing
+
+### Production Build
 
 ```bash
 npm run build
 ```
 
-### Before deploying
+### Before Deployment
 
-- Add required environment variables in your hosting platform
-- Verify provider keys for the features you want enabled
-- Confirm Supabase auth and redirect URLs are configured
-- Confirm API endpoints and payment configuration are production-safe
+- Add required environment variables
+- Verify Supabase auth and redirect settings
+- Verify provider credentials for the features you want enabled
+- Review payment and communication settings before going live
 
-## Integrations
+## Verification
 
-EduTrackX supports production-ready integration paths for:
-
-- Supabase
-- Google Gemini
-- WhatsApp Cloud API
-- Resend email delivery
-- Twilio SMS delivery
-- Razorpay payments
-- ERP/SIS sync
-- QR or biometric attendance capture devices
-
-## Live Class Automation
-
-Live class automation is exposed through:
-
-```text
-GET /api/live-classes/automation
-```
-
-This endpoint can be triggered from an external scheduler to:
-
-- send reminders
-- activate scheduled live classes
-- finalize attendance after classes end
-- generate absence-related alerts
-
-## Quality Checks
-
-Recommended verification before pushing or deploying:
+Recommended pre-deploy verification:
 
 ```bash
 npm run lint
@@ -201,7 +231,7 @@ npm run build
 
 ## Git Workflow
 
-Typical update flow:
+Typical GitHub update flow:
 
 ```bash
 git status
@@ -210,12 +240,12 @@ git commit -m "Update EduTrackX"
 git push origin main
 ```
 
-## Notes
+## Development Notes
 
-- The app includes PWA and offline-aware functionality, so cached assets and service workers should be handled carefully during development
-- Development and production behavior can differ for service worker registration and provider-backed features
-- Some advanced features require external provider credentials before they are fully live
+- The app includes PWA behavior, so stale service workers and cached assets can affect local testing
+- Some production features remain dormant until external provider credentials are configured
+- Live class automation can be triggered through the automation endpoint from an external scheduler
 
 ## License
 
-This repository currently does not define a separate license file. Add a `LICENSE` file if you want to publish or distribute the project under a specific license.
+This repository does not currently include a dedicated `LICENSE` file. Add one if you plan to publish or distribute the project under a specific license.
