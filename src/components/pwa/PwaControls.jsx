@@ -8,6 +8,12 @@ import { promptPwaInstall, usePwaStatus } from "@/lib/pwa";
 export default function PwaControls() {
   const { isOnline, canInstall, isInstalled, pendingSyncCount, serviceWorkerReady } = usePwaStatus();
   const [isSyncing, setIsSyncing] = useState(false);
+  const installLabel = isInstalled ? "App Installed" : "Install App";
+  const installHint = isInstalled
+    ? "EduTrackX is already installed on this device."
+    : canInstall
+      ? "Install EduTrackX for a faster app-like experience."
+      : "Install becomes available when the deployed app meets browser PWA requirements.";
 
   async function handleInstall() {
     await promptPwaInstall();
@@ -44,12 +50,10 @@ export default function PwaControls() {
       </p>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {canInstall ? (
-          <Button type="button" size="sm" variant="outline" onClick={handleInstall}>
-            <Download className="mr-2 h-4 w-4" />
-            Install App
-          </Button>
-        ) : null}
+        <Button type="button" size="sm" variant="outline" onClick={handleInstall} disabled={!canInstall || isInstalled}>
+          <Download className="mr-2 h-4 w-4" />
+          {installLabel}
+        </Button>
         {isOnline && pendingSyncCount > 0 ? (
           <Button type="button" size="sm" variant="outline" onClick={handleSync} disabled={isSyncing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${isSyncing ? "animate-spin" : ""}`} />
@@ -57,6 +61,7 @@ export default function PwaControls() {
           </Button>
         ) : null}
       </div>
+      <p className="mt-2 text-[11px] leading-5 text-slate-500">{installHint}</p>
     </div>
   );
 }
