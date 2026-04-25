@@ -9,8 +9,8 @@ import {
   normalizeDeviceCaptureEvent,
   persistAttendanceCaptureEvent,
   syncErpSis,
-} from "../api/_integrations.js";
-import { runLiveClassAutomation, shouldAllowAutomationRequest } from "../api/_liveClassAutomation.js";
+} from "./lib/integrationsApi.js";
+import { runLiveClassAutomation, shouldAllowAutomationRequest } from "./lib/liveClassAutomation.js";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });

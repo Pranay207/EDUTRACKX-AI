@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { createSupabaseAdminClient, hasSupabaseServerAccess } from "./_integrations.js";
+import { createSupabaseAdminClient, hasSupabaseServerAccess } from "./integrationsApi.js";
 
 const LIVE_CLASS_REMINDER_MINUTES = 15;
 
@@ -279,7 +279,7 @@ async function markLiveClassStarted(supabase, liveClass, nowIso) {
     return liveClass;
   }
 
-  const nextStatus = String(liveClass.status || "").toLowerCase() === "live" ? "live" : "live";
+  const nextStatus = "live";
   const { data, error } = await supabase
     .from("LiveClass")
     .update({

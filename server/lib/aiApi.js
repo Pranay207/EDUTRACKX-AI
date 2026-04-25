@@ -1,6 +1,12 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
 const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const FALLBACK_MODEL_NAMES = String(process.env.GEMINI_MODEL_FALLBACKS || "")
+  .split(",")
+  .map((value) => String(value || "").trim())
+  .filter(Boolean);
+const GEMINI_MAX_ATTEMPTS = Math.max(1, Number(process.env.GEMINI_MAX_ATTEMPTS || 3));
+const GEMINI_RETRY_DELAY_MS = Math.max(100, Number(process.env.GEMINI_RETRY_DELAY_MS || 800));
 
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -12,17 +18,31 @@ function getClient() {
   return new GoogleGenerativeAI(apiKey);
 }
 
-function createModel(systemPrompt, generationConfig = {}) {
-  const client = getClient();
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-  return client.getGenerativeModel({
-    model: MODEL_NAME,
-    ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
-    generationConfig: {
-      temperature: 0.2,
-      ...generationConfig,
-    },
-  });
+function normalizeModelCandidates() {
+  return [MODEL_NAME, ...FALLBACK_MODEL_NAMES].filter((value, index, array) => value && array.indexOf(value) === index);
+}
+
+function getGeminiStatusCode(error) {
+  const status = Number(error?.status || error?.response?.status || error?.cause?.status || 0);
+  return Number.isFinite(status) ? status : 0;
+}
+
+function isRetryableGeminiError(error) {
+  const status = getGeminiStatusCode(error);
+  const message = String(error?.message || "").toLowerCase();
+
+  return (
+    status === 429 ||
+    status === 503 ||
+    status >= 500 ||
+    message.includes("high demand") ||
+    message.includes("service unavailable") ||
+    message.includes("temporarily unavailable")
+  );
 }
 
 function buildSchemaInstruction(schema) {
@@ -37,24 +57,68 @@ function stripCodeFences(text) {
     .trim();
 }
 
+function createModel({ modelName = MODEL_NAME, systemPrompt, generationConfig = {} } = {}) {
+  const client = getClient();
+
+  return client.getGenerativeModel({
+    model: modelName,
+    ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
+    generationConfig: {
+      temperature: 0.2,
+      ...generationConfig,
+    },
+  });
+}
+
+async function generateGeminiContent({ prompt, systemPrompt, generationConfig = {}, inlineData }) {
+  const parts = [
+    {
+      text: prompt,
+    },
+    ...(inlineData ? [inlineData] : []),
+  ];
+
+  let lastError = null;
+
+  for (const modelName of normalizeModelCandidates()) {
+    const model = createModel({
+      modelName,
+      systemPrompt,
+      generationConfig,
+    });
+
+    for (let attempt = 1; attempt <= GEMINI_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        return await model.generateContent(parts);
+      } catch (error) {
+        lastError = error;
+        if (!isRetryableGeminiError(error) || attempt === GEMINI_MAX_ATTEMPTS) {
+          break;
+        }
+
+        await sleep(GEMINI_RETRY_DELAY_MS * attempt);
+      }
+    }
+  }
+
+  throw lastError || new Error("Gemini request failed.");
+}
+
 async function getResponseText(result) {
   const response = await result.response;
   return response.text();
 }
 
 export async function createStructuredResponse({ prompt, schema, systemPrompt, inlineData }) {
-  const model = createModel(systemPrompt, {
-    responseMimeType: "application/json",
+  const result = await generateGeminiContent({
+    prompt: `${prompt}\n\n${buildSchemaInstruction(schema)}`,
+    systemPrompt,
+    generationConfig: {
+      responseMimeType: "application/json",
+    },
+    inlineData,
   });
 
-  const parts = [
-    {
-      text: `${prompt}\n\n${buildSchemaInstruction(schema)}`,
-    },
-    ...(inlineData ? [inlineData] : []),
-  ];
-
-  const result = await model.generateContent(parts);
   const rawText = stripCodeFences(await getResponseText(result));
 
   if (!rawText) {
@@ -65,8 +129,12 @@ export async function createStructuredResponse({ prompt, schema, systemPrompt, i
 }
 
 export async function createTextResponse({ prompt, systemPrompt }) {
-  const model = createModel(systemPrompt, { temperature: 0.4 });
-  const result = await model.generateContent(prompt);
+  const result = await generateGeminiContent({
+    prompt,
+    systemPrompt,
+    generationConfig: { temperature: 0.4 },
+  });
+
   return (await getResponseText(result)).trim();
 }
 
@@ -75,13 +143,24 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export function sendMethodNotAllowed(res) {
-  sendJson(res, 405, { error: "Method not allowed." });
+export function sendMethodNotAllowed(res, allowed = "POST") {
+  sendJson(res, 405, { error: `Method not allowed. Use ${allowed}.` });
+}
+
+function getGeminiErrorResponse(error, fallbackMessage) {
+  const retryable = isRetryableGeminiError(error);
+  return {
+    status: retryable ? 503 : getGeminiStatusCode(error) || 500,
+    message: retryable
+      ? "AI service is temporarily busy. Please try again in a few seconds."
+      : error?.message || fallbackMessage,
+  };
 }
 
 export function sendError(res, error, fallbackMessage) {
   console.error(fallbackMessage, error);
-  sendJson(res, 500, { error: error?.message || fallbackMessage });
+  const response = getGeminiErrorResponse(error, fallbackMessage);
+  sendJson(res, response.status, { error: response.message });
 }
 
 async function readRawBody(req) {
@@ -141,7 +220,7 @@ function extractDispositionAttributes(disposition = "") {
 
 export async function readMultipartForm(req) {
   const contentType = req.headers["content-type"] || "";
-  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+  const boundaryMatch = contentType.match(/boundary=(?:"([^\"]+)"|([^;]+))/i);
 
   if (!boundaryMatch) {
     throw new Error("Multipart boundary is missing.");

@@ -1,5 +1,5 @@
-import { methodNotAllowed, sendJson } from "../_integrations.js";
-import { runLiveClassAutomation, shouldAllowAutomationRequest } from "../_liveClassAutomation.js";
+import { methodNotAllowed, sendJson } from "../../server/lib/integrationsApi.js";
+import { runLiveClassAutomation, shouldAllowAutomationRequest } from "../../server/lib/liveClassAutomation.js";
 
 export default async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "POST") {

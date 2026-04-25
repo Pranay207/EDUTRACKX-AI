@@ -35,8 +35,13 @@ export function methodNotAllowed(res, allowed = "POST") {
 }
 
 export async function readRawBody(req) {
-  const chunks = [];
+  if (req.body) {
+    if (Buffer.isBuffer(req.body)) return req.body;
+    if (typeof req.body === "string") return Buffer.from(req.body);
+    return Buffer.from(JSON.stringify(req.body));
+  }
 
+  const chunks = [];
   for await (const chunk of req) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }

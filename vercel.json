@@ -4,8 +4,52 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/$1"
+      "source": "/api/ai/health",
+      "destination": "/api/ai?action=health"
+    },
+    {
+      "source": "/api/ai/structured",
+      "destination": "/api/ai?action=structured"
+    },
+    {
+      "source": "/api/ai/text",
+      "destination": "/api/ai?action=text"
+    },
+    {
+      "source": "/api/ai/extract-file",
+      "destination": "/api/ai?action=extract-file"
+    },
+    {
+      "source": "/api/integrations/status",
+      "destination": "/api/integrations?action=status"
+    },
+    {
+      "source": "/api/integrations/deliver",
+      "destination": "/api/integrations?action=deliver"
+    },
+    {
+      "source": "/api/integrations/erp-sync",
+      "destination": "/api/integrations?action=erp-sync"
+    },
+    {
+      "source": "/api/integrations/attendance-capture",
+      "destination": "/api/integrations?action=attendance-capture"
+    },
+    {
+      "source": "/api/payments/razorpay/config",
+      "destination": "/api/payments/razorpay?action=config"
+    },
+    {
+      "source": "/api/payments/razorpay/order",
+      "destination": "/api/payments/razorpay?action=order"
+    },
+    {
+      "source": "/api/payments/razorpay/verify",
+      "destination": "/api/payments/razorpay?action=verify"
+    },
+    {
+      "source": "/api/payments/razorpay/webhook",
+      "destination": "/api/payments/razorpay?action=webhook"
     },
     {
       "source": "/(.*)",
