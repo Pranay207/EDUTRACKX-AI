@@ -120,16 +120,15 @@ What it does:
 - Finalizes ended classes by saving present, late, and absent attendance
 - Creates parent absence alerts and communication logs for newly absent students
 
-Vercel cron setup:
+Scheduler setup:
 
-```json
-{
-  "path": "/api/live-classes/automation",
-  "schedule": "*/5 * * * *"
-}
-```
+Call `GET /api/live-classes/automation` from any external scheduler you trust and include the `Authorization: Bearer <CRON_SECRET>` header when `CRON_SECRET` is set.
 
-If your Vercel plan does not support frequent cron jobs, call the endpoint from an external scheduler or upgrade the plan that supports minute-level cron.
+Examples:
+- GitHub Actions scheduled workflow
+- UptimeRobot heartbeat
+- cron-job.org
+- your own backend scheduler
 
 ## Frontend Status
 
