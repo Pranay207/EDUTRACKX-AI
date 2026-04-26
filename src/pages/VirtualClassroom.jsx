@@ -130,6 +130,19 @@ function getWorkflowIconClass(state) {
   return "bg-slate-200 text-slate-500";
 }
 
+function formatClassLabel(liveClass = {}) {
+  return [liveClass.class_name, liveClass.section_name].filter(Boolean).join(" / ") || "All linked learners";
+}
+
+function getWorkflowProgress(workflowSteps = []) {
+  if (!workflowSteps.length) {
+    return 0;
+  }
+
+  const completedCount = workflowSteps.filter((step) => step.state === "done").length;
+  return Math.round((completedCount / workflowSteps.length) * 100);
+}
+
 function ControlToggle({ active, icon: Icon, offIcon: OffIcon, label, detail, onClick }) {
   return (
     <button
@@ -446,6 +459,23 @@ export default function VirtualClassroom() {
     selectedSummary.total,
   ]);
 
+  const selectedRoomLabel = selectedClass ? formatClassLabel(selectedClass) : "No room selected";
+  const workflowProgress = getWorkflowProgress(workflowSteps);
+  const heroHighlights = [
+    {
+      label: "Attendance-first",
+      value: "Join actions flow straight into class records.",
+    },
+    {
+      label: "Recording archive",
+      value: "Session recordings appear in Study Materials.",
+    },
+    {
+      label: "Parent visibility",
+      value: "Families can follow the class without driving the room.",
+    },
+  ];
+
   const primaryAction = (() => {
     if (!selectedClass) return null;
     if (canJoinRoom) {
@@ -500,25 +530,33 @@ export default function VirtualClassroom() {
 
   return (
     <div className="space-y-6">
-      <section className="relative overflow-hidden rounded-[2.5rem] border border-slate-200 bg-[#07111f] p-6 text-white shadow-[0_30px_100px_rgba(15,23,42,0.28)] sm:p-8">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(59,130,246,0.22),_transparent_28%),radial-gradient(circle_at_top_right,_rgba(168,85,247,0.16),_transparent_28%),radial-gradient(circle_at_bottom_left,_rgba(34,197,94,0.12),_transparent_24%)]" />
-        <div className="pointer-events-none absolute -left-10 top-10 h-44 w-44 rounded-full bg-cyan-500/10 blur-3xl" />
-        <div className="pointer-events-none absolute right-0 top-0 h-64 w-64 rounded-full bg-violet-500/10 blur-3xl" />
-
-        <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+      <section className="relative overflow-hidden rounded-[2.5rem] border border-slate-200/70 bg-white/90 p-6 shadow-[0_30px_90px_rgba(15,23,42,0.12)] backdrop-blur-xl sm:p-8">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(59,130,246,0.09),_transparent_28%),radial-gradient(circle_at_top_right,_rgba(168,85,247,0.08),_transparent_26%),linear-gradient(180deg,_rgba(255,255,255,0.9),_rgba(248,250,252,0.96))]" />
+        <div className="relative grid gap-8 xl:grid-cols-[1.08fr_0.92fr] xl:items-center">
           <div className="max-w-3xl">
             <div className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 backdrop-blur ${theme.badge}`}>
               <Sparkles className="h-4 w-4" />
               <span className="text-xs font-semibold uppercase tracking-[0.28em]">EduTrackX Live</span>
             </div>
-            <p className="mt-6 text-sm uppercase tracking-[0.32em] text-white/35">{theme.title}</p>
-            <h1 className="mt-4 max-w-4xl text-4xl font-black leading-[0.95] tracking-tight sm:text-5xl xl:text-6xl">
-              Build the school video room
+            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.34em] text-slate-500">Virtual classroom</p>
+            <h1 className="mt-4 max-w-4xl text-4xl font-black leading-[0.95] tracking-tight text-slate-950 sm:text-5xl xl:text-6xl">
+              A classroom studio for schools that need
               <span className={`block bg-gradient-to-r ${theme.gradient} bg-clip-text text-transparent`}>
-                students and teachers actually need.
+                attendance, recordings, and calm control.
               </span>
             </h1>
-            <p className="mt-5 max-w-2xl text-base leading-8 text-white/62 sm:text-lg">{theme.summary}</p>
+            <p className="mt-5 max-w-2xl text-base leading-8 text-slate-600 sm:text-lg">
+              Create one room, notify the right learners, and keep every session tied to attendance, recordings, and a clear post-class flow.
+            </p>
+
+            <div className="mt-6 grid gap-3 md:grid-cols-3">
+              {heroHighlights.map((item) => (
+                <div key={item.label} className="rounded-[1.35rem] border border-slate-200/80 bg-white/90 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
+                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">{item.label}</p>
+                  <p className="mt-2 text-sm leading-7 text-slate-700">{item.value}</p>
+                </div>
+              ))}
+            </div>
 
             <div className="mt-7 flex flex-wrap gap-3">
               <Button
@@ -527,7 +565,7 @@ export default function VirtualClassroom() {
                   if (primaryAction?.onClick) primaryAction.onClick();
                 }}
                 disabled={!selectedClass || primaryAction?.disabled}
-                className={`rounded-full bg-gradient-to-r ${theme.gradient} px-5 py-3 text-white shadow-[0_18px_50px_rgba(59,130,246,0.28)] hover:opacity-95`}
+                className={`rounded-full bg-gradient-to-r ${theme.gradient} px-5 py-3 text-white shadow-[0_18px_50px_rgba(59,130,246,0.22)] hover:opacity-95`}
               >
                 {primaryAction ? (
                   <>
@@ -541,21 +579,71 @@ export default function VirtualClassroom() {
                   </>
                 )}
               </Button>
-              <Button asChild variant="outline" className="rounded-full border-white/12 bg-white/6 px-5 py-3 text-white hover:bg-white/10 hover:text-white">
-                <Link to={selectedClass ? createPageUrl("LiveClasses") : createPageUrl("ScheduleClass")}>
-                  {theme.secondaryLabel}
-                </Link>
+              <Button
+                asChild
+                variant="outline"
+                className="rounded-full border-slate-200 bg-white px-5 py-3 text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+              >
+                <Link to={selectedClass ? createPageUrl("LiveClasses") : createPageUrl("ScheduleClass")}>{theme.secondaryLabel}</Link>
               </Button>
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:min-w-[420px] lg:grid-cols-4">
-            {roomStats.map((stat) => (
-              <div key={stat.label} className="rounded-3xl border border-white/10 bg-white/6 px-4 py-4 backdrop-blur-xl">
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-white/40">{stat.label}</p>
-                <p className={`mt-2 text-3xl font-black ${stat.tone}`}>{stat.value}</p>
+          <div className="rounded-[2rem] border border-slate-200/70 bg-slate-950 p-5 text-white shadow-[0_24px_60px_rgba(15,23,42,0.24)]">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.28em] text-white/40">Selected room</p>
+                <h2 className="mt-2 text-2xl font-black leading-tight text-white">
+                  {selectedClass?.topic || selectedClass?.subject_name || "No room selected"}
+                </h2>
+                <p className="mt-2 text-sm leading-7 text-white/58">{selectedRoomLabel}</p>
               </div>
-            ))}
+              <Badge className={getStatusBadgeClass(selectedRuntimeStatus)}>{selectedRuntimeStatus}</Badge>
+            </div>
+
+            <div className="mt-5 rounded-[1.6rem] border border-white/10 bg-white/5 p-4 backdrop-blur">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.26em] text-white/40">Workflow progress</p>
+                  <p className="mt-1 text-lg font-semibold text-white">{workflowProgress}% complete</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs uppercase tracking-[0.26em] text-white/35">Next milestone</p>
+                  <p className="mt-1 text-sm font-semibold text-white/78">{selectedClass ? getLiveClassCountdownLabel(selectedClass, now) : "Waiting for a class"}</p>
+                </div>
+              </div>
+
+              <div className="mt-4 h-2 rounded-full bg-white/10">
+                <div className={`h-2 rounded-full bg-gradient-to-r ${theme.gradient}`} style={{ width: `${workflowProgress}%` }} />
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
+                  <p className="text-xs uppercase tracking-[0.24em] text-white/38">Joined</p>
+                  <p className="mt-2 text-2xl font-black text-white">{selectedSummary.joined || 0}</p>
+                  <p className="text-xs text-white/50">Attendance captured</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
+                  <p className="text-xs uppercase tracking-[0.24em] text-white/38">Present</p>
+                  <p className="mt-2 text-2xl font-black text-white">{selectedSummary.present || 0}</p>
+                  <p className="text-xs text-white/50">On time or in class</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
+                  <p className="text-xs uppercase tracking-[0.24em] text-white/38">Archive</p>
+                  <p className="mt-2 text-2xl font-black text-white">{selectedRecordingLink ? "Ready" : "Pending"}</p>
+                  <p className="text-xs text-white/50">Recording handoff</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              {roomStats.map((stat) => (
+                <div key={stat.label} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
+                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-white/35">{stat.label}</p>
+                  <p className={`mt-2 text-2xl font-black ${stat.tone}`}>{stat.value}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>

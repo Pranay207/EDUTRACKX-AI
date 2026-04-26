@@ -155,6 +155,10 @@ button:focus-visible {
   }
   body {
     @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(circle at top left, rgba(59, 130, 246, 0.06), transparent 30%),
+      radial-gradient(circle at top right, rgba(168, 85, 247, 0.05), transparent 28%);
+    background-attachment: fixed;
   }
 }
 
