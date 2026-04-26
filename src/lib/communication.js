@@ -6,6 +6,31 @@ function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
 }
 
+function collectIdentifiers(values = []) {
+  return new Set(values.map((value) => lower(value)).filter(Boolean));
+}
+
+function enrollmentMatchesIdentifiers(enrollment = {}, identifiers = new Set()) {
+  if (!identifiers.size) {
+    return false;
+  }
+
+  const enrollmentIdentifiers = [
+    enrollment.student_email,
+    enrollment.studentEmail,
+    enrollment.created_by,
+    enrollment.student_id,
+    enrollment.studentId,
+    enrollment.created_by_id,
+    enrollment.roll_number,
+    enrollment.rollNumber,
+  ]
+    .map((value) => lower(value))
+    .filter(Boolean);
+
+  return enrollmentIdentifiers.some((identifier) => identifiers.has(identifier));
+}
+
 export function getNotificationStorageKey(email) {
   return `edutrackx_notification_reads_${lower(email || "guest-user")}`;
 }
@@ -34,19 +59,24 @@ export function buildNotificationContext({ user, enrollments = [], subjects = []
   const role = String(user?.role || "student").toLowerCase();
   const normalizedRole = role === "user" ? "student" : role;
   const email = lower(user?.email);
+  const rollNumber = lower(user?.roll_number || user?.rollNumber);
   const childEmail = lower(user?.child_email || user?.childEmail || user?.student_email || user?.studentEmail);
+  const childRollNumber = lower(user?.child_roll_number || user?.childRollNumber);
+
+  const studentIdentifiers = collectIdentifiers([email, rollNumber]);
+  const parentIdentifiers = collectIdentifiers([childEmail, childRollNumber]);
 
   const relevantEnrollments =
     normalizedRole === "parent"
       ? enrollments.filter(
           (enrollment) =>
-            lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by) === childEmail &&
-            String(enrollment.status || "").toLowerCase() !== "dropped"
+            String(enrollment.status || "").toLowerCase() !== "dropped" &&
+            enrollmentMatchesIdentifiers(enrollment, parentIdentifiers)
         )
       : enrollments.filter(
           (enrollment) =>
-            lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by) === email &&
-            String(enrollment.status || "").toLowerCase() !== "dropped"
+            String(enrollment.status || "").toLowerCase() !== "dropped" &&
+            enrollmentMatchesIdentifiers(enrollment, studentIdentifiers)
         );
 
   const subjectMap = new Map(subjects.map((subject) => [String(subject.id), subject]));

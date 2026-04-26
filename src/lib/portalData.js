@@ -466,8 +466,9 @@ function getParentLinkedChild(user) {
     "";
 
   const childName = user?.child_name || user?.childName || "";
+  const childRollNumber = user?.child_roll_number || user?.childRollNumber || "";
 
-  return { childEmail, childName };
+  return { childEmail, childName, childRollNumber };
 }
 
 export function buildParentChildSnapshot({
@@ -481,12 +482,13 @@ export function buildParentChildSnapshot({
   interventions = [],
   terms = [],
 }) {
-  const { childEmail, childName } = getParentLinkedChild(user);
-  if (!childEmail) {
+  const { childEmail, childName, childRollNumber } = getParentLinkedChild(user);
+  if (!childEmail && !childRollNumber) {
     return {
       linked: false,
       childEmail: "",
       childName: "",
+      childRollNumber: "",
       childSubjects: [],
       childEnrollments: [],
       childMarks: [],
@@ -501,8 +503,11 @@ export function buildParentChildSnapshot({
   }
 
   const matchEmail = lower(childEmail);
+  const matchRollNumber = lower(childRollNumber);
   const childEnrollments = enrollments.filter(
-    (enrollment) => lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by) === matchEmail
+    (enrollment) =>
+      lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by) === matchEmail ||
+      lower(enrollment.roll_number || enrollment.rollNumber) === matchRollNumber
   );
   const childSubjectIds = new Set(childEnrollments.map((enrollment) => normalizeId(enrollment.subject_id)));
   const childTermIds = new Set(childEnrollments.map((enrollment) => normalizeId(enrollment.term_id)));
@@ -556,6 +561,7 @@ export function buildParentChildSnapshot({
     linked: true,
     childEmail,
     childName: childName || childEmail.split("@")[0],
+    childRollNumber,
     childSubjects,
     childEnrollments,
     childMarks,

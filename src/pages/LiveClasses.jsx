@@ -51,13 +51,15 @@ export default function LiveClasses() {
     role === "parent"
       ? {
           email: child?.childEmail || "",
-          key: user?.child_id || user?.childId || "",
+          key: user?.child_id || user?.childId || user?.child_roll_number || user?.childRollNumber || "",
           name: child?.childName || "",
+          rollNumber: child?.childRollNumber || user?.child_roll_number || user?.childRollNumber || "",
         }
       : {
           email: user?.email || "",
-          key: user?.id || "",
+          key: user?.student_id || user?.studentId || user?.id || user?.roll_number || user?.rollNumber || "",
           name: user?.full_name || "",
+          rollNumber: user?.roll_number || user?.rollNumber || "",
         };
 
   const { data: liveClasses = [] } = useQuery({

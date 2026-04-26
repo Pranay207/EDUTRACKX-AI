@@ -12,7 +12,6 @@ import {
   Target,
   Video,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -30,7 +29,6 @@ import {
   useAcademicEntities,
 } from "@/lib/portalData";
 import {
-  buildVirtualClassroomUrl,
   filterLiveClassesForRole,
   getUpcomingLiveClass,
   hasRecording,
@@ -203,10 +201,10 @@ export default function ParentDashboard() {
 
               <div className="flex flex-wrap gap-3">
                 <Button asChild className="rounded-full bg-slate-950 px-5 py-3 text-white hover:bg-slate-800">
-                  <Link to={buildVirtualClassroomUrl(upcomingLiveClass)}>Open class tracker</Link>
+                  <a href="#online-class-history">Review class history</a>
                 </Button>
                 <Button asChild variant="outline" className="rounded-full border-slate-200 bg-white px-5 py-3 text-slate-700 hover:bg-slate-50">
-                  <Link to={buildVirtualClassroomUrl(upcomingLiveClass)}>View session details</Link>
+                  <a href="#teacher-communication-history">View school updates</a>
                 </Button>
               </div>
 
@@ -420,7 +418,7 @@ export default function ParentDashboard() {
         </CardContent>
       </Card>
 
-      <Card className="bg-white/80 backdrop-blur-sm">
+      <Card id="online-class-history" className="bg-white/80 backdrop-blur-sm">
         <CardHeader>
           <CardTitle>Online Class History</CardTitle>
         </CardHeader>
@@ -502,7 +500,7 @@ export default function ParentDashboard() {
           </CardContent>
         </Card>
 
-        <Card className="bg-white/80 backdrop-blur-sm">
+        <Card id="teacher-communication-history" className="bg-white/80 backdrop-blur-sm">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <MessageSquareShare className="h-5 w-5 text-blue-600" />

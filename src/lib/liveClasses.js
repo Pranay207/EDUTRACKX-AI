@@ -25,6 +25,31 @@ function isActiveEnrollment(enrollment = {}) {
   return String(enrollment.status || "").toLowerCase() !== "dropped";
 }
 
+function collectIdentifiers(values = []) {
+  return new Set(values.map((value) => lower(value)).filter(Boolean));
+}
+
+function enrollmentMatchesIdentifiers(enrollment = {}, identifiers = new Set()) {
+  if (!identifiers.size) {
+    return false;
+  }
+
+  const enrollmentIdentifiers = [
+    enrollment.student_email,
+    enrollment.studentEmail,
+    enrollment.created_by,
+    enrollment.student_id,
+    enrollment.studentId,
+    enrollment.created_by_id,
+    enrollment.roll_number,
+    enrollment.rollNumber,
+  ]
+    .map((value) => lower(value))
+    .filter(Boolean);
+
+  return enrollmentIdentifiers.some((identifier) => identifiers.has(identifier));
+}
+
 function sameClassSection(left = {}, right = {}) {
   const leftClassName = lower(left.class_name || left.className);
   const leftSectionName = lower(left.section_name || left.sectionName);
@@ -46,18 +71,15 @@ function sameClassSection(left = {}, right = {}) {
   return classMatches && sectionMatches && Boolean(hasSharedField);
 }
 
-function getStudentEnrollments(enrollments = [], matchEmail = "", matchId = "") {
-  const email = lower(matchEmail);
-  const id = normalizeId(matchId);
+function getStudentEnrollments(enrollments = [], identifiers = []) {
+  const identifierSet = collectIdentifiers(Array.isArray(identifiers) ? identifiers : [identifiers]);
 
   return enrollments.filter((enrollment) => {
     if (!isActiveEnrollment(enrollment)) {
       return false;
     }
 
-    const enrollmentEmail = lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by);
-    const enrollmentId = normalizeId(enrollment.student_id || enrollment.studentId || enrollment.created_by_id);
-    return (email && enrollmentEmail === email) || (id && enrollmentId === id);
+    return enrollmentMatchesIdentifiers(enrollment, identifierSet);
   });
 }
 
@@ -173,6 +195,7 @@ function getParentLinkedChild(user = {}) {
   return {
     childEmail: String(user.child_email || user.childEmail || user.student_email || user.studentEmail || "").trim().toLowerCase(),
     childId: normalizeId(user.child_id || user.childId || ""),
+    childRollNumber: normalizeId(user.child_roll_number || user.childRollNumber || ""),
   };
 }
 
@@ -209,14 +232,21 @@ export function filterLiveClassesForRole({ liveClasses = [], role, user, subject
   }
 
   if (normalizedRole === "parent") {
-    const { childEmail, childId } = getParentLinkedChild(user);
-    const studentEnrollments = getStudentEnrollments(enrollments, childEmail, childId);
+    const { childEmail, childId, childRollNumber } = getParentLinkedChild(user);
+    const studentEnrollments = getStudentEnrollments(enrollments, [childEmail, childId, childRollNumber]);
     return liveClasses.filter((liveClass) =>
       studentEnrollments.some((enrollment) => enrollmentMatchesLiveClass(enrollment, liveClass))
     );
   }
 
-  const studentEnrollments = getStudentEnrollments(enrollments, user?.email, user?.id);
+  const studentEnrollments = getStudentEnrollments(enrollments, [
+    user?.email,
+    user?.id,
+    user?.student_email,
+    user?.student_id,
+    user?.roll_number,
+    user?.rollNumber,
+  ]);
   return liveClasses.filter((liveClass) =>
     studentEnrollments.some((enrollment) => enrollmentMatchesLiveClass(enrollment, liveClass))
   );
@@ -231,15 +261,16 @@ export function getEnrolledStudentsForLiveClass(liveClass = {}, enrollments = []
       const studentEmail = String(enrollment.student_email || enrollment.studentEmail || enrollment.created_by || "")
         .trim()
         .toLowerCase();
-      const studentId = normalizeId(enrollment.student_id || enrollment.studentId || enrollment.created_by_id || enrollment.id || `student-${index}`);
-      const rosterKey = studentEmail || studentId;
+      const studentId = normalizeId(enrollment.student_id || enrollment.studentId || enrollment.created_by_id || enrollment.id || "");
+      const studentRollNumber = normalizeId(enrollment.roll_number || enrollment.rollNumber || "");
+      const rosterKey = studentEmail || studentId || studentRollNumber || `student-${index}`;
 
       if (!rosterKey || roster.has(rosterKey)) {
         return;
       }
 
       roster.set(rosterKey, {
-        key: studentId,
+        key: studentId || studentRollNumber || rosterKey,
         email: studentEmail,
         name: String(
           enrollment.student_name ||
@@ -265,7 +296,13 @@ export function findClassAttendanceEntry(entries = [], liveClassId, student = {}
 
     const entryEmail = lower(entry.student_email || entry.studentEmail);
     const entryId = normalizeId(entry.student_id || entry.studentId);
-    return (entryEmail && entryEmail === lower(student.email)) || (entryId && entryId === normalizeId(student.key));
+    const studentEmail = lower(student.email);
+    const studentKey = normalizeId(student.key);
+    const studentRollNumber = normalizeId(student.rollNumber || student.roll_number);
+    return (
+      (entryEmail && entryEmail === studentEmail) ||
+      (entryId && (entryId === studentKey || entryId === studentRollNumber))
+    );
   }) || null;
 }
 

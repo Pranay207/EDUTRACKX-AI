@@ -21,7 +21,13 @@ function findAttendanceEntry(entries = [], liveClassId, student = {}) {
 
     const entryEmail = lower(entry.student_email || entry.studentEmail);
     const entryId = normalizeId(entry.student_id || entry.studentId);
-    return (entryEmail && entryEmail === lower(student.email)) || (entryId && entryId === normalizeId(student.key));
+    const studentEmail = lower(student.email);
+    const studentKey = normalizeId(student.key);
+    const studentRollNumber = normalizeId(student.rollNumber || student.roll_number);
+    return (
+      (entryEmail && entryEmail === studentEmail) ||
+      (entryId && (entryId === studentKey || entryId === studentRollNumber))
+    );
   }) || null;
 }
 
@@ -37,7 +43,13 @@ function findAttendanceRecord(records = [], liveClass = {}, student = {}) {
 
     const recordEmail = lower(record.student_email || record.studentEmail || record.created_by);
     const recordId = normalizeId(record.student_id || record.studentId || record.created_by_id);
-    return (recordEmail && recordEmail === lower(student.email)) || (recordId && recordId === normalizeId(student.key));
+    const studentEmail = lower(student.email);
+    const studentKey = normalizeId(student.key);
+    const studentRollNumber = normalizeId(student.rollNumber || student.roll_number);
+    return (
+      (recordEmail && recordEmail === studentEmail) ||
+      (recordId && (recordId === studentKey || recordId === studentRollNumber))
+    );
   }) || null;
 }
 

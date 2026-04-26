@@ -199,13 +199,15 @@ export default function VirtualClassroom() {
     role === "parent"
       ? {
           email: child?.childEmail || "",
-          key: user?.child_id || user?.childId || "",
+          key: user?.child_id || user?.childId || user?.child_roll_number || user?.childRollNumber || "",
           name: child?.childName || "",
+          rollNumber: child?.childRollNumber || user?.child_roll_number || user?.childRollNumber || "",
         }
       : {
           email: user?.email || "",
-          key: user?.id || "",
+          key: user?.student_id || user?.studentId || user?.id || user?.roll_number || user?.rollNumber || "",
           name: user?.full_name || "",
+          rollNumber: user?.roll_number || user?.rollNumber || "",
         };
 
   const { data: liveClasses = [] } = useQuery({
@@ -323,8 +325,6 @@ export default function VirtualClassroom() {
     { label: "Upcoming", value: upcomingCount, tone: "text-cyan-200" },
     { label: "Recordings", value: recordingCount, tone: "text-emerald-200" },
   ];
-  const isParentView = role === "parent";
-  const parentSessionHistory = scopedLiveClasses.slice(-5).reverse();
 
   const openRoomMutation = useMutation({
     mutationFn: async (liveClass) => {
@@ -530,158 +530,47 @@ export default function VirtualClassroom() {
     return "View Schedule";
   }
 
-  if (isParentView) {
+  if (role === "parent") {
     return (
       <div className="space-y-6">
-        <section className="overflow-hidden rounded-[2.5rem] border border-slate-200/80 bg-white/90 p-6 shadow-[0_30px_90px_rgba(15,23,42,0.12)] backdrop-blur-xl sm:p-8">
-          <div className="grid gap-8 xl:grid-cols-[1.05fr_0.95fr] xl:items-center">
-            <div className="max-w-3xl">
-              <div className="inline-flex items-center gap-2 rounded-full border border-fuchsia-200 bg-fuchsia-50 px-4 py-2 text-fuchsia-700">
-                <Sparkles className="h-4 w-4" />
-                <span className="text-xs font-semibold uppercase tracking-[0.28em]">Parent-safe class view</span>
-              </div>
-              <p className="mt-6 text-xs font-semibold uppercase tracking-[0.34em] text-slate-500">Read-only classroom</p>
-              <h1 className="mt-4 max-w-4xl text-4xl font-black leading-[0.95] tracking-tight text-slate-950 sm:text-5xl xl:text-6xl">
-                Track the live class without stepping into the teaching room.
+        <Card className="overflow-hidden border-slate-200/80 bg-white/90 shadow-[0_22px_70px_rgba(15,23,42,0.08)] backdrop-blur-sm">
+          <CardContent className="grid gap-6 p-8 text-center">
+            <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-fuchsia-200 bg-fuchsia-50 px-4 py-2 text-fuchsia-700">
+              <Sparkles className="h-4 w-4" />
+              <span className="text-xs font-semibold uppercase tracking-[0.28em]">Parent safe view</span>
+            </div>
+            <div className="mx-auto max-w-2xl space-y-4">
+              <h1 className="text-4xl font-black tracking-tight text-slate-950 sm:text-5xl">
+                Parent access lives in the dashboard, not the classroom room.
               </h1>
-              <p className="mt-5 max-w-2xl text-base leading-8 text-slate-600 sm:text-lg">
-                This view is designed for parents only. You can review the schedule, attendance, and recording status while the teacher and student use the live room.
+              <p className="text-base leading-8 text-slate-600 sm:text-lg">
+                This page is reserved for teachers, students, and admins. Parents can track attendance, recordings, and school updates from the Parent Dashboard without loading the live classroom controls.
               </p>
-
-              <div className="mt-6 grid gap-3 md:grid-cols-3">
-                <div className="rounded-[1.35rem] border border-slate-200 bg-white p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
-                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Attendance</p>
-                  <p className="mt-2 text-sm leading-7 text-slate-700">See whether your child joined, was late, or was marked absent.</p>
-                </div>
-                <div className="rounded-[1.35rem] border border-slate-200 bg-white p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
-                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Recording</p>
-                  <p className="mt-2 text-sm leading-7 text-slate-700">Open the recording after class when the teacher saves it.</p>
-                </div>
-                <div className="rounded-[1.35rem] border border-slate-200 bg-white p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)]">
-                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Privacy</p>
-                  <p className="mt-2 text-sm leading-7 text-slate-700">No mic, camera, host, or room queue controls appear here.</p>
-                </div>
+            </div>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Button asChild className={`rounded-full bg-gradient-to-r ${theme.gradient} px-5 py-3 text-white hover:opacity-95`}>
+                <Link to={createPageUrl("ParentDashboard")}>Open Parent Dashboard</Link>
+              </Button>
+              <Button asChild variant="outline" className="rounded-full border-slate-200 bg-white px-5 py-3 text-slate-700 hover:bg-slate-50">
+                <Link to={createPageUrl("ParentDashboard")}>Track class schedule</Link>
+              </Button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="rounded-[1.35rem] border border-slate-200 bg-slate-50 p-4 text-left">
+                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Attendance</p>
+                <p className="mt-2 text-sm leading-7 text-slate-700">Parents see the results after the live class, not the live controls.</p>
               </div>
-
-              <div className="mt-7 flex flex-wrap gap-3">
-                <Button asChild className={`rounded-full bg-gradient-to-r ${theme.gradient} px-5 py-3 text-white shadow-[0_18px_50px_rgba(59,130,246,0.18)] hover:opacity-95`}>
-                  <Link to={createPageUrl("ParentDashboard")}>Back to parent dashboard</Link>
-                </Button>
-                {selectedRecordingLink ? (
-                  <Button
-                    variant="outline"
-                    className="rounded-full border-slate-200 bg-white px-5 py-3 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-                    onClick={() => window.open(selectedRecordingLink, "_blank", "noopener,noreferrer")}
-                  >
-                    Open recording
-                  </Button>
-                ) : null}
+              <div className="rounded-[1.35rem] border border-slate-200 bg-slate-50 p-4 text-left">
+                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Recording</p>
+                <p className="mt-2 text-sm leading-7 text-slate-700">Recordings stay in the study materials and parent history views.</p>
+              </div>
+              <div className="rounded-[1.35rem] border border-slate-200 bg-slate-50 p-4 text-left">
+                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Privacy</p>
+                <p className="mt-2 text-sm leading-7 text-slate-700">Mic, camera, chat, and host controls remain hidden from parents.</p>
               </div>
             </div>
-
-            <div className="rounded-[2rem] border border-slate-200 bg-slate-950 p-5 text-white shadow-[0_24px_60px_rgba(15,23,42,0.24)]">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.28em] text-white/35">Selected class</p>
-                  <h2 className="mt-2 text-2xl font-black leading-tight">{selectedClass?.topic || selectedClass?.subject_name || "No class selected"}</h2>
-                  <p className="mt-2 text-sm leading-7 text-white/60">{selectedClass?.subject_name || "Subject"} - {formatLiveClassDateTime(selectedClass || {})}</p>
-                </div>
-                <Badge className={getStatusBadgeClass(selectedRuntimeStatus)}>{selectedRuntimeStatus}</Badge>
-              </div>
-
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                  <CalendarDays className="h-4 w-4 text-cyan-300" />
-                  <p className="mt-3 text-xs uppercase tracking-[0.24em] text-white/35">Class label</p>
-                  <p className="mt-1 text-sm font-semibold text-white">{selectedClass ? [selectedClass.class_name, selectedClass.section_name].filter(Boolean).join(" / ") || "General" : "No class selected"}</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                  <Clock3 className="h-4 w-4 text-fuchsia-300" />
-                  <p className="mt-3 text-xs uppercase tracking-[0.24em] text-white/35">Schedule</p>
-                  <p className="mt-1 text-sm font-semibold text-white">{selectedClass ? getLiveClassCountdownLabel(selectedClass, now) : "Waiting for a class"}</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                  <Video className="h-4 w-4 text-emerald-300" />
-                  <p className="mt-3 text-xs uppercase tracking-[0.24em] text-white/35">Recording</p>
-                  <p className="mt-1 text-sm font-semibold text-white">{selectedRecordingLink ? "Ready" : "Pending"}</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                  <BookOpen className="h-4 w-4 text-amber-300" />
-                  <p className="mt-3 text-xs uppercase tracking-[0.24em] text-white/35">Attendance</p>
-                  <p className="mt-1 text-sm font-semibold text-white">{Math.round(selectedSummary.attendanceRate || 0)}%</p>
-                </div>
-              </div>
-
-              <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-white/35">Parent note</p>
-                <p className="mt-2 text-sm leading-7 text-white/68">
-                  Teachers manage the room, students join the class, and parents monitor the result. This keeps the classroom private and the dashboard focused.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-          <Card className="bg-white/90 backdrop-blur-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <CalendarDays className="h-5 w-5 text-indigo-600" />
-                Class tracker history
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {parentSessionHistory.length > 0 ? (
-                parentSessionHistory.map((liveClass) => {
-                  const runtimeStatus = getLiveClassRuntimeStatus(liveClass, now);
-                  const recordingReady = hasRecording(liveClass);
-
-                  return (
-                    <div key={liveClass.id} className="rounded-2xl border border-slate-200 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-semibold text-slate-900">{liveClass.topic || liveClass.subject_name || "Online class"}</p>
-                          <p className="mt-1 text-sm text-slate-500">
-                            {liveClass.subject_name || "Subject"} - {formatLiveClassDateTime(liveClass)}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Badge className={getStatusBadgeClass(runtimeStatus)}>{runtimeStatus}</Badge>
-                          <Badge className={recordingReady ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-700"}>
-                            {recordingReady ? "Recording ready" : "Recording pending"}
-                          </Badge>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <p className="text-sm text-slate-500">No online class history is visible yet.</p>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white/90 backdrop-blur-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <ShieldAlert className="h-5 w-5 text-rose-600" />
-                Parent permissions
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {[
-                "View live schedule and attendance",
-                "Open teacher-approved recordings",
-                "Read communication updates from the school",
-                "No teaching controls or student-room actions",
-              ].map((item) => (
-                <div key={item} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-                  {item}
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
