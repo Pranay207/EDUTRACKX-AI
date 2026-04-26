@@ -1,11 +1,23 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, BookOpen, Clock3, FileText, MessageSquareShare, ShieldAlert, Sparkles, Target } from "lucide-react";
+import {
+  AlertTriangle,
+  BookOpen,
+  CalendarDays,
+  Clock3,
+  FileText,
+  MessageSquareShare,
+  ShieldAlert,
+  Sparkles,
+  Target,
+  Video,
+} from "lucide-react";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import StatsCard from "@/components/dashboard/StatsCard";
-import UpcomingLiveClassBanner from "@/components/live-classes/UpcomingLiveClassBanner";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import {
@@ -22,6 +34,9 @@ import {
   filterLiveClassesForRole,
   getUpcomingLiveClass,
   hasRecording,
+  formatLiveClassDateTime,
+  getLiveClassCountdownLabel,
+  getLiveClassRuntimeStatus,
   sortLiveClassesByStart,
 } from "@/lib/liveClasses";
 import {
@@ -135,6 +150,17 @@ export default function ParentDashboard() {
     })
     .slice(-5)
     .reverse();
+  const completedOnlineClassHistory = onlineClassHistory.filter((item) => item.status !== "pending");
+  const onlineAttendanceRate = completedOnlineClassHistory.length
+    ? Math.round(
+        (completedOnlineClassHistory.filter((item) => item.status === "present" || item.status === "late").length /
+          completedOnlineClassHistory.length) *
+          100
+      )
+    : null;
+  const recordingCount = parentLiveClasses.filter((liveClass) => hasRecording(liveClass)).length;
+  const nextClassLabel = upcomingLiveClass ? getLiveClassCountdownLabel(upcomingLiveClass, new Date()) : "No live class scheduled";
+  const nextClassStatus = upcomingLiveClass ? getLiveClassRuntimeStatus(upcomingLiveClass, new Date()) : "scheduled";
 
   if (!child.linked) {
     return (
@@ -158,13 +184,92 @@ export default function ParentDashboard() {
       </div>
 
       {upcomingLiveClass ? (
-        <UpcomingLiveClassBanner
-          liveClass={upcomingLiveClass}
-          title="Upcoming online class for your child"
-          description="You can monitor the room hub here while your child joins from the student portal."
-          actionLabel="View Classroom"
-          actionUrl={buildVirtualClassroomUrl(upcomingLiveClass)}
-        />
+        <Card className="overflow-hidden border-slate-200/80 bg-white/90 shadow-[0_22px_70px_rgba(15,23,42,0.08)] backdrop-blur-sm">
+          <CardContent className="grid gap-6 p-6 xl:grid-cols-[1.1fr_0.9fr] xl:items-center">
+            <div className="space-y-5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-4 py-2 text-indigo-700">
+                <Sparkles className="h-4 w-4" />
+                <span className="text-xs font-semibold uppercase tracking-[0.28em]">Parent class tracker</span>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">Read-only live class view</p>
+                <h2 className="mt-3 max-w-2xl text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
+                  See the class, attendance, and recording without entering the teaching room.
+                </h2>
+                <p className="mt-4 max-w-2xl text-base leading-8 text-slate-600">
+                  EduTrackX keeps the parent experience focused on monitoring. Your child joins from the student portal, while you follow the schedule, status, and recording from here.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <Button asChild className="rounded-full bg-slate-950 px-5 py-3 text-white hover:bg-slate-800">
+                  <Link to={buildVirtualClassroomUrl(upcomingLiveClass)}>Open class tracker</Link>
+                </Button>
+                <Button asChild variant="outline" className="rounded-full border-slate-200 bg-white px-5 py-3 text-slate-700 hover:bg-slate-50">
+                  <Link to={buildVirtualClassroomUrl(upcomingLiveClass)}>View session details</Link>
+                </Button>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="rounded-[1.25rem] border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">Next class</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">{nextClassLabel}</p>
+                  <p className="text-xs text-slate-500">{upcomingLiveClass.subject_name || "Subject"} - {formatLiveClassDateTime(upcomingLiveClass)}</p>
+                </div>
+                <div className="rounded-[1.25rem] border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">Recording</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">{recordingCount > 0 ? "Available sessions" : "No recording yet"}</p>
+                  <p className="text-xs text-slate-500">{recordingCount} classes have recordings ready</p>
+                </div>
+                <div className="rounded-[1.25rem] border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">Attendance</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">
+                    {onlineAttendanceRate === null ? "Waiting for class" : `${onlineAttendanceRate}% online attendance`}
+                  </p>
+                  <p className="text-xs text-slate-500">Recorded from live class participation</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-[2rem] border border-slate-800 bg-slate-950 p-5 text-white shadow-[0_18px_50px_rgba(15,23,42,0.22)]">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.28em] text-white/35">Upcoming session</p>
+                  <h3 className="mt-2 text-2xl font-black leading-tight">{upcomingLiveClass.topic || upcomingLiveClass.subject_name || "Online class"}</h3>
+                  <p className="mt-2 text-sm leading-7 text-white/60">
+                    {upcomingLiveClass.subject_name || "Subject"} - {formatLiveClassDateTime(upcomingLiveClass)}
+                  </p>
+                </div>
+                <Badge className="border-0 bg-white/10 text-white">{nextClassStatus}</Badge>
+              </div>
+
+              <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <CalendarDays className="h-4 w-4 text-cyan-300" />
+                  <p className="mt-3 text-xs uppercase tracking-[0.24em] text-white/35">Date</p>
+                  <p className="mt-1 text-sm font-semibold text-white">{upcomingLiveClass.scheduled_date || "Not set"}</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <Video className="h-4 w-4 text-emerald-300" />
+                  <p className="mt-3 text-xs uppercase tracking-[0.24em] text-white/35">Mode</p>
+                  <p className="mt-1 text-sm font-semibold text-white">Read-only parent view</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <Clock3 className="h-4 w-4 text-fuchsia-300" />
+                  <p className="mt-3 text-xs uppercase tracking-[0.24em] text-white/35">Time</p>
+                  <p className="mt-1 text-sm font-semibold text-white">{nextClassLabel}</p>
+                </div>
+              </div>
+
+              <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-white/35">Parent note</p>
+                <p className="mt-2 text-sm leading-7 text-white/68">
+                  This view keeps the classroom private. Teachers control the live room, students join from their portal, and parents only review the schedule, attendance, and recording.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
 
       {urgentBanners.length > 0 ? (
@@ -317,7 +422,7 @@ export default function ParentDashboard() {
 
       <Card className="bg-white/80 backdrop-blur-sm">
         <CardHeader>
-          <CardTitle>Online Class Attendance</CardTitle>
+          <CardTitle>Online Class History</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {onlineClassHistory.length > 0 ? (
