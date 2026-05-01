@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import { normalizeStudentIdentity } from "@/lib/portalData";
 import { Card, CardContent } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,10 +22,10 @@ import {
 
 export default function Attendance() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [liveCode, setLiveCode] = useState("");
   const [checkInMessage, setCheckInMessage] = useState("");
-  const [openSessions, setOpenSessions] = useState([]);
-  const [liveCheckins, setLiveCheckins] = useState([]);
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
 
   const { data: subjects = [] } = useQuery({
     queryKey: ["subjects"],
@@ -45,20 +45,30 @@ export default function Attendance() {
     initialData: [],
   });
 
+  const normalizedStudentEmail = normalizeStudentIdentity(user?.email);
+  const normalizedStudentId = String(user?.student_id || user?.studentId || user?.id || "").trim().toLowerCase();
+  const normalizedRollNumber = String(user?.roll_number || user?.rollNumber || "").trim().toLowerCase();
+
   const studentEnrollments = useMemo(
     () =>
       enrollments.filter((enrollment) => {
         const enrollmentEmail = normalizeStudentIdentity(enrollment.student_email || enrollment.created_by);
         const enrollmentId = String(enrollment.student_id || enrollment.created_by_id || "");
-        const studentEmail = normalizeStudentIdentity(user?.email);
-        const studentId = String(user?.id || "");
+        const enrollmentRollNumber = String(enrollment.roll_number || enrollment.rollNumber || "").trim().toLowerCase();
+        const studentEmailAlias = normalizedStudentEmail.includes("@") ? normalizedStudentEmail.split("@")[0] : normalizedStudentEmail;
+        const enrollmentEmailAlias = enrollmentEmail.includes("@") ? enrollmentEmail.split("@")[0] : enrollmentEmail;
 
         return (
           String(enrollment.status || "").toLowerCase() !== "dropped" &&
-          Boolean((enrollmentEmail && enrollmentEmail === studentEmail) || (enrollmentId && enrollmentId === studentId))
+          Boolean(
+            (enrollmentEmail && enrollmentEmail === normalizedStudentEmail) ||
+              (enrollmentEmailAlias && studentEmailAlias && enrollmentEmailAlias === studentEmailAlias) ||
+              (enrollmentId && enrollmentId.toLowerCase() === normalizedStudentId) ||
+              (enrollmentRollNumber && enrollmentRollNumber === normalizedRollNumber)
+          )
         );
       }),
-    [enrollments, user]
+    [enrollments, normalizedRollNumber, normalizedStudentEmail, normalizedStudentId]
   );
 
   const studentSubjectIds = useMemo(
@@ -66,47 +76,87 @@ export default function Attendance() {
     [studentEnrollments]
   );
 
-  useEffect(() => {
-    const syncLiveAttendance = () => {
-      const sessions = listAttendanceSessions().filter((session) => {
+  const { data: allAttendanceSessions = [] } = useQuery({
+    queryKey: ["attendance-sessions"],
+    queryFn: () => listAttendanceSessions(),
+    initialData: [],
+    refetchInterval: 5000,
+  });
+
+  const openSessions = useMemo(
+    () =>
+      allAttendanceSessions.filter((session) => {
         const subjectId = String(session.subject_id || session.subjectId || "");
-        return (
-          !session.finalizedAt &&
-          studentSubjectIds.has(subjectId) &&
-          new Date(session.expiresAt || 0).getTime() > Date.now()
+        return !session.finalizedAt && studentSubjectIds.has(subjectId) && new Date(session.expiresAt || 0).getTime() > Date.now();
+      }),
+    [allAttendanceSessions, studentSubjectIds]
+  );
+
+  const activeTeacherSessions = useMemo(
+    () =>
+      allAttendanceSessions.filter(
+        (session) => !session.finalizedAt && new Date(session.expiresAt || 0).getTime() > Date.now()
+      ),
+    [allAttendanceSessions]
+  );
+
+  const liveSessionDebugMessage = useMemo(() => {
+    if (openSessions.length > 0) {
+      return "";
+    }
+
+    if (activeTeacherSessions.length === 0) {
+      return "No teacher has an active live attendance session right now.";
+    }
+
+    if (studentEnrollments.length === 0) {
+      return "This student account has no active enrollment linked yet, so live attendance cannot be shown.";
+    }
+
+    const activeSubjectIds = new Set(
+      activeTeacherSessions.map((session) => String(session.subject_id || session.subjectId || ""))
+    );
+
+    const hasMatchingSubject = Array.from(studentSubjectIds).some((subjectId) => activeSubjectIds.has(subjectId));
+    if (!hasMatchingSubject) {
+      return "A teacher session is live, but not for one of this student's enrolled subjects.";
+    }
+
+    return "A live session exists, but this student account is still not matching the enrollment identity cleanly. Check the student's email, roll number, and subject enrollment.";
+  }, [activeTeacherSessions, openSessions.length, studentEnrollments.length, studentSubjectIds]);
+
+  const { data: allAttendanceCheckins = [] } = useQuery({
+    queryKey: ["attendance-checkins"],
+    queryFn: () => listAttendanceCheckins(),
+    initialData: [],
+    refetchInterval: openSessions.length > 0 ? 4000 : false,
+  });
+
+  const liveCheckins = useMemo(
+    () =>
+      allAttendanceCheckins.filter((checkin) => {
+        const checkinEmail = normalizeStudentIdentity(checkin.student_email);
+        const checkinId = String(checkin.student_id || "");
+        const checkinRollNumber = String(checkin.roll_number || checkin.rollNumber || "").trim().toLowerCase();
+        return Boolean(
+          (checkinEmail && checkinEmail === normalizedStudentEmail) ||
+            (checkinId && checkinId.toLowerCase() === normalizedStudentId) ||
+            (checkinRollNumber && checkinRollNumber === normalizedRollNumber)
         );
-      });
-
-      setOpenSessions(sessions);
-      setLiveCheckins(
-        listAttendanceCheckins().filter((checkin) => {
-          const checkinEmail = normalizeStudentIdentity(checkin.student_email);
-          const checkinId = String(checkin.student_id || "");
-          const studentEmail = normalizeStudentIdentity(user?.email);
-          const studentId = String(user?.id || "");
-          return Boolean((checkinEmail && checkinEmail === studentEmail) || (checkinId && checkinId === studentId));
-        })
-      );
-    };
-
-    syncLiveAttendance();
-    const intervalId = window.setInterval(syncLiveAttendance, 1000);
-    const handleFocus = () => syncLiveAttendance();
-    window.addEventListener("focus", handleFocus);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", handleFocus);
-    };
-  }, [studentSubjectIds, user]);
+      }),
+    [allAttendanceCheckins, normalizedRollNumber, normalizedStudentEmail, normalizedStudentId]
+  );
 
   const studentAttendance = attendance.filter((record) => {
     const recordEmail = normalizeStudentIdentity(record.student_email || record.created_by);
     const recordId = String(record.student_id || record.created_by_id || "");
-    const studentEmail = normalizeStudentIdentity(user?.email);
-    const studentId = String(user?.id || "");
+    const recordRollNumber = String(record.roll_number || record.rollNumber || "").trim().toLowerCase();
 
-    return Boolean((recordEmail && recordEmail === studentEmail) || (recordId && recordId === studentId));
+    return Boolean(
+      (recordEmail && recordEmail === normalizedStudentEmail) ||
+        (recordId && recordId.toLowerCase() === normalizedStudentId) ||
+        (recordRollNumber && recordRollNumber === normalizedRollNumber)
+    );
   });
 
   const mySessionCheckins = useMemo(
@@ -117,7 +167,7 @@ export default function Attendance() {
     [liveCheckins, openSessions]
   );
 
-  const handleLiveCheckIn = () => {
+  const handleLiveCheckIn = async () => {
     const normalizedCode = String(liveCode || "").trim();
     if (!normalizedCode) {
       setCheckInMessage("Enter the live class code from your teacher.");
@@ -132,12 +182,14 @@ export default function Attendance() {
     }
 
     try {
+      setIsCheckingIn(true);
       const browserProof = collectBrowserAttendanceProof();
       const suspiciousReasons = [
         ...(codeValidation?.suspiciousReasons || []),
         ...(browserProof?.suspiciousReasons || []),
       ];
-      const checkin = createAttendanceCheckin({
+
+      await createAttendanceCheckin({
         attendance_session_id: matchingSession.id,
         session_code: normalizedCode,
         subject_id: matchingSession.subject_id || matchingSession.subjectId,
@@ -147,6 +199,7 @@ export default function Attendance() {
         student_email: user?.email || "",
         student_name: user?.full_name || "",
         student_id: user?.id || "",
+        roll_number: user?.roll_number || user?.rollNumber || "",
         source: "student_portal",
         status: "pending",
         checked_in_at: new Date().toISOString(),
@@ -157,9 +210,17 @@ export default function Attendance() {
         browser_platform: browserProof?.platform || "",
         browser_language: browserProof?.language || "",
         suspicious_reasons: suspiciousReasons,
+        location_required: false,
+        inside_geofence: true,
+        distance_from_class_meters: 0,
+        geofence_radius_meters: 0,
+        location_accuracy_meters: 0,
+        location_captured_at: "",
+        student_latitude: null,
+        student_longitude: null,
       });
 
-      setLiveCheckins((current) => [checkin, ...current]);
+      queryClient.invalidateQueries({ queryKey: ["attendance-checkins"] });
       setLiveCode("");
       setCheckInMessage(
         suspiciousReasons.length > 0
@@ -168,6 +229,8 @@ export default function Attendance() {
       );
     } catch (error) {
       setCheckInMessage(error?.message || "Unable to join the live attendance session.");
+    } finally {
+      setIsCheckingIn(false);
     }
   };
 
@@ -219,15 +282,21 @@ export default function Attendance() {
             <p className="text-sm text-slate-500">No live attendance sessions are open for your enrolled classes right now.</p>
           )}
 
+          {liveSessionDebugMessage ? (
+            <Alert className="border-slate-200 bg-slate-50">
+              <AlertDescription>{liveSessionDebugMessage}</AlertDescription>
+            </Alert>
+          ) : null}
+
           <div className="flex flex-col gap-3 md:flex-row">
             <Input
               value={liveCode}
               onChange={(event) => setLiveCode(event.target.value)}
               placeholder="Enter rotating class code"
-              disabled={openSessions.length === 0}
+              disabled={openSessions.length === 0 || isCheckingIn}
             />
-            <Button type="button" onClick={handleLiveCheckIn} disabled={!liveCode.trim() || openSessions.length === 0}>
-              Join Session
+            <Button type="button" onClick={handleLiveCheckIn} disabled={!liveCode.trim() || openSessions.length === 0 || isCheckingIn}>
+              {isCheckingIn ? "Sending Check-In..." : "Join Session"}
             </Button>
           </div>
 
@@ -241,7 +310,9 @@ export default function Attendance() {
                   <div key={checkin.id} className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3">
                     <div>
                       <p className="font-medium text-slate-900">{checkin.subject_name || "Class session"}</p>
-                      <p className="text-xs text-slate-500">Checked in from your student portal</p>
+                      <p className="text-xs text-slate-500">
+                        Checked in from your student portal
+                      </p>
                     </div>
                     <Badge
                       className={
@@ -263,7 +334,7 @@ export default function Attendance() {
       </Card>
 
       <Alert className="border-blue-200 bg-blue-50">
-        <AlertDescription>Attendance is marked by your teacher.</AlertDescription>
+        <AlertDescription>Attendance is marked by your teacher. Join the live session with the class code, then wait for teacher approval and finalization.</AlertDescription>
       </Alert>
 
       {studentAttendance.length > 0 ? (

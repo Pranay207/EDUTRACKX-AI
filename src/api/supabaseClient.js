@@ -21,11 +21,13 @@ const isBrowser = typeof window !== "undefined";
 const GLOBAL_TABLES = new Set(["Achievement", "Term"]);
 const STUDENT_EMAIL_FIELDS = ["student_email", "studentEmail", "created_by", "email"];
 const STUDENT_ID_FIELDS = ["student_id", "studentId", "created_by_id", "user_id", "userId"];
+const STUDENT_ROLL_FIELDS = ["roll_number", "rollNumber"];
 const STUDENT_OWNED_TABLES = new Set([
   "Enrollment",
   "Mark",
   "AttendanceRecord",
   "ClassAttendance",
+  "AttendanceCheckin",
   "StudySession",
   "AIIntervention",
   "PointsTransaction",
@@ -271,8 +273,17 @@ function getStudentIdentifierSet(profile) {
   );
 }
 
+function getStudentRollSet(profile) {
+  return new Set(
+    [profile?.roll_number, profile?.rollNumber]
+      .map((value) => lower(value))
+      .filter(Boolean)
+  );
+}
+
 function rowMatchesStudent(row, profile) {
   const identifiers = getStudentIdentifierSet(profile);
+  const rollNumbers = getStudentRollSet(profile);
 
   for (const field of STUDENT_EMAIL_FIELDS) {
     if (identifiers.has(lower(row?.[field]))) {
@@ -282,6 +293,12 @@ function rowMatchesStudent(row, profile) {
 
   for (const field of STUDENT_ID_FIELDS) {
     if (identifiers.has(lower(row?.[field]))) {
+      return true;
+    }
+  }
+
+  for (const field of STUDENT_ROLL_FIELDS) {
+    if (rollNumbers.has(lower(row?.[field]))) {
       return true;
     }
   }
@@ -451,10 +468,16 @@ function teacherOwnsSubject(subject, profile) {
 function studentMatchesEnrollment(enrollment, payload = {}) {
   const enrollmentEmail = lower(enrollment?.student_email || enrollment?.studentEmail || enrollment?.created_by);
   const enrollmentId = lower(enrollment?.student_id || enrollment?.studentId || enrollment?.created_by_id);
+  const enrollmentRoll = lower(enrollment?.roll_number || enrollment?.rollNumber);
   const payloadEmail = lower(payload?.student_email || payload?.studentEmail || payload?.created_by);
   const payloadId = lower(payload?.student_id || payload?.studentId || payload?.created_by_id);
+  const payloadRoll = lower(payload?.roll_number || payload?.rollNumber);
 
-  return Boolean((payloadEmail && enrollmentEmail && payloadEmail === enrollmentEmail) || (payloadId && enrollmentId && payloadId === enrollmentId));
+  return Boolean(
+    (payloadEmail && enrollmentEmail && payloadEmail === enrollmentEmail) ||
+      (payloadId && enrollmentId && payloadId === enrollmentId) ||
+      (payloadRoll && enrollmentRoll && payloadRoll === enrollmentRoll)
+  );
 }
 
 async function assertTeacherCanWriteAttendance(payload, profile) {
@@ -495,8 +518,14 @@ function isSameAttendanceStudent(left = {}, right = {}) {
   const rightEmail = lower(right?.student_email || right?.studentEmail || right?.created_by);
   const leftId = lower(left?.student_id || left?.studentId || left?.created_by_id);
   const rightId = lower(right?.student_id || right?.studentId || right?.created_by_id);
+  const leftRoll = lower(left?.roll_number || left?.rollNumber);
+  const rightRoll = lower(right?.roll_number || right?.rollNumber);
 
-  return Boolean((leftEmail && rightEmail && leftEmail === rightEmail) || (leftId && rightId && leftId === rightId));
+  return Boolean(
+    (leftEmail && rightEmail && leftEmail === rightEmail) ||
+      (leftId && rightId && leftId === rightId) ||
+      (leftRoll && rightRoll && leftRoll === rightRoll)
+  );
 }
 
 async function assertAttendanceRecordIsUnique(payload, existingRecord = null) {
@@ -543,7 +572,7 @@ async function scopeRowsForCurrentUser(table, rows) {
     return applyStudentScope(table, rows, profile);
   }
 
-  if (table === "Subject" || table === "Assignment" || table === "LiveClass") {
+  if (table === "Subject" || table === "Assignment" || table === "LiveClass" || table === "AttendanceSession") {
     const enrollmentRows = await runWithFallback(
       () => readAllRowsForTable("Enrollment"),
       () => getCachedRows("Enrollment")

@@ -1,33 +1,23 @@
-const SESSION_STORAGE_KEY = "edutrackx_live_attendance_sessions";
-const CHECKIN_STORAGE_KEY = "edutrackx_live_attendance_checkins";
+import { entities } from "@/api";
+
 export const ATTENDANCE_CODE_ROTATION_SECONDS = 15;
+const GEOLOCATION_OPTIONS = {
+  enableHighAccuracy: true,
+  timeout: 12000,
+  maximumAge: 0,
+};
 
-function safeParse(value, fallback) {
-  try {
-    return value ? JSON.parse(value) : fallback;
-  } catch {
-    return fallback;
-  }
+function normalize(value) {
+  return String(value || "").trim().toLowerCase();
 }
 
-function canUseStorage() {
-  return typeof window !== "undefined" && Boolean(window.localStorage);
+function toNumber(value, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function readStorage(key) {
-  if (!canUseStorage()) {
-    return [];
-  }
-
-  return safeParse(window.localStorage.getItem(key), []);
-}
-
-function writeStorage(key, value) {
-  if (!canUseStorage()) {
-    return;
-  }
-
-  window.localStorage.setItem(key, JSON.stringify(value));
+function toRadians(value) {
+  return (Number(value) * Math.PI) / 180;
 }
 
 function makeId() {
@@ -36,10 +26,6 @@ function makeId() {
   }
 
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function normalize(value) {
-  return String(value || "").trim().toLowerCase();
 }
 
 function hashCode(value) {
@@ -60,24 +46,56 @@ function sameStudent(left = {}, right = {}) {
   const rightEmail = normalize(right.student_email || right.studentEmail);
   const leftId = normalize(left.student_id || left.studentId);
   const rightId = normalize(right.student_id || right.studentId);
+  const leftRoll = normalize(left.roll_number || left.rollNumber);
+  const rightRoll = normalize(right.roll_number || right.rollNumber);
 
-  return Boolean((leftEmail && rightEmail && leftEmail === rightEmail) || (leftId && rightId && leftId === rightId));
+  return Boolean(
+    (leftEmail && rightEmail && leftEmail === rightEmail) ||
+      (leftId && rightId && leftId === rightId) ||
+      (leftRoll && rightRoll && leftRoll === rightRoll)
+  );
 }
 
-export function listAttendanceSessions() {
-  return readStorage(SESSION_STORAGE_KEY);
+export async function listAttendanceSessions(sort = "-created_date") {
+  return entities.AttendanceSession.list(sort);
 }
 
-export function createAttendanceSession(payload) {
-  const sessions = listAttendanceSessions();
-  const record = {
-    id: makeId(),
-    created_date: new Date().toISOString(),
+export async function createAttendanceSession(payload) {
+  return entities.AttendanceSession.create({
     status: "open",
     ...payload,
-  };
-  writeStorage(SESSION_STORAGE_KEY, [record, ...sessions]);
-  return record;
+  });
+}
+
+export async function updateAttendanceSession(id, payload) {
+  return entities.AttendanceSession.update(id, payload);
+}
+
+export async function listAttendanceCheckins(sort = "-created_date") {
+  return entities.AttendanceCheckin.list(sort);
+}
+
+export async function createAttendanceCheckin(payload) {
+  const checkins = await listAttendanceCheckins();
+  const duplicate = checkins.find(
+    (checkin) =>
+      String(checkin.attendance_session_id || "") === String(payload.attendance_session_id || "") &&
+      sameStudent(checkin, payload)
+  );
+
+  if (duplicate && String(duplicate.status || "").toLowerCase() !== "rejected") {
+    throw new Error("This student has already checked in for the live attendance session.");
+  }
+
+  return entities.AttendanceCheckin.create(payload);
+}
+
+export async function updateAttendanceCheckin(id, payload) {
+  return entities.AttendanceCheckin.update(id, payload);
+}
+
+export async function deleteAttendanceCheckin(id) {
+  return entities.AttendanceCheckin.delete(id);
 }
 
 export function buildDynamicAttendanceCode(session, atTime = Date.now()) {
@@ -161,57 +179,157 @@ export function collectBrowserAttendanceProof() {
   };
 }
 
-export function updateAttendanceSession(id, payload) {
-  const sessions = listAttendanceSessions();
-  const nextSessions = sessions.map((session) =>
-    String(session.id) === String(id)
-      ? { ...session, ...payload, updated_date: new Date().toISOString() }
-      : session
-  );
-  writeStorage(SESSION_STORAGE_KEY, nextSessions);
-  return nextSessions.find((session) => String(session.id) === String(id)) || null;
-}
-
-export function listAttendanceCheckins() {
-  return readStorage(CHECKIN_STORAGE_KEY);
-}
-
-export function createAttendanceCheckin(payload) {
-  const checkins = listAttendanceCheckins();
-  const duplicate = checkins.find(
-    (checkin) =>
-      String(checkin.attendance_session_id || "") === String(payload.attendance_session_id || "") &&
-      sameStudent(checkin, payload)
-  );
-
-  if (duplicate && String(duplicate.status || "").toLowerCase() !== "rejected") {
-    throw new Error("This student has already checked in for the live attendance session.");
+export async function getBrowserLocationPermissionState() {
+  if (typeof window === "undefined") {
+    return "unavailable";
   }
 
-  const record = {
-    id: makeId(),
-    created_date: new Date().toISOString(),
-    ...payload,
+  if (!navigator?.geolocation) {
+    return "unsupported";
+  }
+
+  if (!navigator?.permissions?.query) {
+    return "prompt";
+  }
+
+  try {
+    const status = await navigator.permissions.query({ name: "geolocation" });
+    return String(status?.state || "prompt").toLowerCase();
+  } catch {
+    return "prompt";
+  }
+}
+
+export function isSessionLocationLocked(session = {}) {
+  return Boolean(
+    session?.location_required &&
+      Number.isFinite(Number(session?.classroom_latitude)) &&
+      Number.isFinite(Number(session?.classroom_longitude)) &&
+      toNumber(session?.geofence_radius_meters, 0) > 0
+  );
+}
+
+export function formatDistanceMeters(value) {
+  const numericValue = toNumber(value, NaN);
+  if (!Number.isFinite(numericValue) || numericValue < 0) {
+    return "Unknown distance";
+  }
+
+  if (numericValue < 1000) {
+    return `${Math.round(numericValue)} m`;
+  }
+
+  return `${(numericValue / 1000).toFixed(2)} km`;
+}
+
+export function calculateDistanceMeters(origin = {}, destination = {}) {
+  const originLat = Number(origin.latitude);
+  const originLng = Number(origin.longitude);
+  const destinationLat = Number(destination.latitude);
+  const destinationLng = Number(destination.longitude);
+
+  if (![originLat, originLng, destinationLat, destinationLng].every(Number.isFinite)) {
+    return null;
+  }
+
+  const earthRadiusMeters = 6371000;
+  const latDelta = toRadians(destinationLat - originLat);
+  const lngDelta = toRadians(destinationLng - originLng);
+  const a =
+    Math.sin(latDelta / 2) ** 2 +
+    Math.cos(toRadians(originLat)) * Math.cos(toRadians(destinationLat)) * Math.sin(lngDelta / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return earthRadiusMeters * c;
+}
+
+export async function captureBrowserLocation(options = {}) {
+  if (typeof window === "undefined" || !navigator?.geolocation) {
+    throw new Error("Live location is not available in this browser.");
+  }
+
+  const settings = { ...GEOLOCATION_OPTIONS, ...options };
+
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) =>
+        resolve({
+          latitude: Number(position.coords?.latitude),
+          longitude: Number(position.coords?.longitude),
+          accuracyMeters: Math.round(Number(position.coords?.accuracy || 0)),
+          capturedAt: new Date(position.timestamp || Date.now()).toISOString(),
+        }),
+      (error) => {
+        const messageMap = {
+          1: "Location permission was denied. Attendance requires live location while class is active.",
+          2: "Current location could not be detected. Move to an open area and try again.",
+          3: "Location request timed out. Try again while you are inside the classroom.",
+        };
+
+        reject(new Error(messageMap[error?.code] || "Unable to capture live location for attendance."));
+      },
+      settings
+    );
+  });
+}
+
+export async function requestBrowserLocationAccess(options = {}) {
+  await captureBrowserLocation(options);
+  return getBrowserLocationPermissionState();
+}
+
+export function evaluateSessionGeofence(session = {}, location = {}) {
+  const radiusMeters = Math.max(10, toNumber(session?.geofence_radius_meters, 0));
+  const locationRequired = isSessionLocationLocked(session);
+
+  if (!locationRequired) {
+    return {
+      required: false,
+      withinBoundary: true,
+      distanceMeters: 0,
+      effectiveDistanceMeters: 0,
+      radiusMeters: 0,
+      accuracyMeters: toNumber(location?.accuracyMeters, 0),
+      suspiciousReasons: [],
+    };
+  }
+
+  const distanceMeters =
+    calculateDistanceMeters(
+      {
+        latitude: session.classroom_latitude,
+        longitude: session.classroom_longitude,
+      },
+      {
+        latitude: location.latitude,
+        longitude: location.longitude,
+      }
+    ) ?? Number.POSITIVE_INFINITY;
+
+  const accuracyMeters = Math.max(0, toNumber(location?.accuracyMeters, 0));
+  const effectiveDistanceMeters = Math.max(0, distanceMeters - accuracyMeters);
+  const suspiciousReasons = [];
+
+  if (accuracyMeters > Math.max(35, radiusMeters * 0.75)) {
+    suspiciousReasons.push("Location accuracy is weak near the classroom boundary");
+  }
+
+  const withinBoundary = effectiveDistanceMeters <= radiusMeters;
+
+  if (!withinBoundary) {
+    suspiciousReasons.push("Outside the teacher's live classroom boundary");
+  }
+
+  return {
+    required: true,
+    withinBoundary,
+    distanceMeters: Math.round(distanceMeters),
+    effectiveDistanceMeters: Math.round(effectiveDistanceMeters),
+    radiusMeters,
+    accuracyMeters,
+    suspiciousReasons,
   };
-  writeStorage(CHECKIN_STORAGE_KEY, [record, ...checkins]);
-  return record;
 }
 
-export function updateAttendanceCheckin(id, payload) {
-  const checkins = listAttendanceCheckins();
-  const nextCheckins = checkins.map((checkin) =>
-    String(checkin.id) === String(id)
-      ? { ...checkin, ...payload, updated_date: new Date().toISOString() }
-      : checkin
-  );
-  writeStorage(CHECKIN_STORAGE_KEY, nextCheckins);
-  return nextCheckins.find((checkin) => String(checkin.id) === String(id)) || null;
-}
-
-export function deleteAttendanceCheckin(id) {
-  const checkins = listAttendanceCheckins();
-  writeStorage(
-    CHECKIN_STORAGE_KEY,
-    checkins.filter((checkin) => String(checkin.id) !== String(id))
-  );
+export function isSessionCurrentlyOpen(session = {}) {
+  return !session?.finalizedAt && new Date(session.expiresAt || 0).getTime() > Date.now();
 }
