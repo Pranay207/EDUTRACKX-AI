@@ -23,7 +23,6 @@ import {
   createAttendanceSession,
   formatDistanceMeters,
   getAttendanceCodeTimeLeft,
-  isSessionLocationLocked,
   listAttendanceCheckins,
   listAttendanceSessions,
   isSessionCurrentlyOpen,
@@ -688,7 +687,7 @@ export default function TeacherAttendance() {
                   <QrCode className="h-4 w-4 text-blue-600" />
                   Open for enrolled students
                 </p>
-                {isSessionLocationLocked(liveSession) ? (
+                {liveSession?.location_required ? (
                   <p className="mt-1 text-xs text-slate-500">
                     Teacher fix: ±{Math.round(Number(liveSession.classroom_accuracy_meters || 0))}m
                   </p>
