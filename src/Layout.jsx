@@ -108,7 +108,12 @@ const adminNavItems = [
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
 
-const mobileQuickAccessTitles = new Set(["Dashboard", "My Child", "Attendance", "Assignments", "Messages"]);
+const mobileQuickAccessOrderByRole = {
+  student: ["Dashboard", "Subjects & Marks", "Assignments", "Attendance"],
+  teacher: ["Dashboard", "My Students", "Assignments", "Attendance"],
+  parent: ["My Child", "Grades", "Attendance", "Alerts"],
+  admin: ["Admin Dashboard", "Teacher Overview", "Assignments", "Attendance Edit"],
+};
 
 const pageDescriptions = {
   Dashboard: "Track progress, deadlines, and your next learning step in one place.",
@@ -164,11 +169,13 @@ export default function Layout({ children, currentPageName }) {
           ? adminNavItems
           : studentNavItems;
 
-  const quickActions = useMemo(
-    () => navItems.filter((item) => mobileQuickAccessTitles.has(item.title)).slice(0, 4),
-    [navItems]
-  );
-  const currentPageTitle = navItems.find((item) => item.url === location.pathname)?.title || currentPageName;
+  const quickActions = useMemo(() => {
+    const quickAccessOrder = mobileQuickAccessOrderByRole[role] || mobileQuickAccessOrderByRole.student;
+    const navLookup = new Map(navItems.map((item) => [item.title, item]));
+
+    return quickAccessOrder.map((title) => navLookup.get(title)).filter(Boolean).slice(0, 4);
+  }, [navItems, role]);
+  const mobileNavCount = quickActions.length + 1;
   const currentPageDescription = pageDescriptions[currentPageName] || pageDescriptions.default;
   const primaryNavItems = navItems.slice(0, Math.min(6, navItems.length));
   const moreNavItems = navItems.slice(Math.min(6, navItems.length));
@@ -294,7 +301,7 @@ export default function Layout({ children, currentPageName }) {
                           : "text-slate-700 hover:bg-slate-100"
                       }`}
                     >
-                      <item.icon className="h-5 w-5" />
+                      <item.icon className="h-[1.15rem] w-[1.15rem]" />
                       <span className="font-medium">{item.title}</span>
                       {item.title === "Notifications" && unreadCount > 0 ? (
                         <Badge className={`ml-auto ${isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-700"}`}>{unreadCount}</Badge>
@@ -323,7 +330,7 @@ export default function Layout({ children, currentPageName }) {
                             : "text-slate-700 hover:bg-slate-100"
                         }`}
                       >
-                        <item.icon className="h-5 w-5" />
+                        <item.icon className="h-[1.15rem] w-[1.15rem]" />
                         <span className="font-medium">{item.title}</span>
                         {item.title === "Notifications" && unreadCount > 0 ? (
                           <Badge className={`ml-auto ${isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-700"}`}>{unreadCount}</Badge>
@@ -386,40 +393,42 @@ export default function Layout({ children, currentPageName }) {
           <div className="rounded-[2rem]">{children}</div>
         </div>
       </main>
-
       {quickActions.length > 0 ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl lg:hidden">
-          <div className="mx-auto grid max-w-xl grid-cols-5 gap-2">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/96 px-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-10px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl lg:hidden">
+          <div
+            className="mx-auto grid max-w-lg gap-1.5 rounded-[1.75rem] border border-slate-200/70 bg-white/92 p-1.5 shadow-sm"
+            style={{ gridTemplateColumns: `repeat(${mobileNavCount}, minmax(0, 1fr))` }}
+          >
             {quickActions.map((item) => {
               const isActive = location.pathname === item.url;
               return (
                 <Link
                   key={item.title}
                   to={item.url}
-                  className={`flex min-h-[4.25rem] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition ${
+                  className={`flex min-h-[3.9rem] flex-col items-center justify-center rounded-2xl px-1.5 py-2 text-center transition ${
                     isActive
                       ? "bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 text-white shadow-lg shadow-blue-500/20"
                       : "text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  <item.icon className="h-5 w-5" />
-                  <span className="mt-1 text-[11px] font-semibold leading-4">
-                    {item.title.replace("Dashboard", "Home").replace("Assignments", "Tasks")}
+                  <item.icon className="h-[1.15rem] w-[1.15rem]" />
+                  <span className="mt-1 text-[10px] font-semibold leading-4 sm:text-[11px]">
+                    {item.title.replace("Dashboard", "Home").replace("Assignments", "Tasks").replace("Subjects & Marks", "Subjects")}
                   </span>
                 </Link>
               );
             })}
             <button
               type="button"
-              className={`min-h-[4.25rem] rounded-2xl px-2 py-2 text-center transition ${
+              className={`min-h-[3.9rem] rounded-2xl px-1.5 py-2 text-center transition ${
                 mobileMenuOpen
                   ? "bg-slate-900 text-white shadow-lg shadow-slate-900/15"
                   : "text-slate-600 hover:bg-slate-100"
               }`}
               onClick={() => setMobileMenuOpen((current) => !current)}
             >
-              {mobileMenuOpen ? <X className="mx-auto h-5 w-5" /> : <Menu className="mx-auto h-5 w-5" />}
-              <span className="mt-1 block text-[11px] font-semibold leading-4">Menu</span>
+              {mobileMenuOpen ? <X className="mx-auto h-[1.15rem] w-[1.15rem]" /> : <Menu className="mx-auto h-[1.15rem] w-[1.15rem]" />}
+              <span className="mt-1 block text-[10px] font-semibold leading-4 sm:text-[11px]">Menu</span>
             </button>
           </div>
         </div>
@@ -434,6 +443,9 @@ export default function Layout({ children, currentPageName }) {
     </div>
   );
 }
+
+
+
 
 
 
