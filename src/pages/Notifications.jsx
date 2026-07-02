@@ -55,7 +55,7 @@ export default function Notifications() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">Notifications</h1>
+          <h1 className="text-3xl font-bold text-blue-700">Notifications</h1>
           <p className="mt-1 text-slate-600">Attendance alerts, assignment reminders, exam notices, and school communication appear here.</p>
         </div>
         <Button
@@ -75,13 +75,13 @@ export default function Notifications() {
         <Card className="bg-white/80">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Unread</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{unreadNotifications.length}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{unreadNotifications.length}</p>
           </CardContent>
         </Card>
         <Card className="bg-white/80">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Total Visible</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{visibleNotifications.length}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{visibleNotifications.length}</p>
           </CardContent>
         </Card>
         <Card className="bg-white/80">
@@ -190,3 +190,4 @@ export default function Notifications() {
     </div>
   );
 }
+

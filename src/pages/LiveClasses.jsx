@@ -38,10 +38,34 @@ function getAttendanceBadgeClass(status) {
   return "bg-slate-100 text-slate-700";
 }
 
+const ROLE_COPY = {
+  student: {
+    title: "Live Classes",
+    description: "See upcoming online classes, open the virtual classroom, and revisit recordings from one clean schedule.",
+    empty: "Your scheduled online classes will appear here once teachers create them.",
+  },
+  parent: {
+    title: "Live Classes",
+    description: "Follow your child's online class schedule and view completed recordings in a simple read-only view.",
+    empty: "Classes will appear here after your child is linked to active enrollments.",
+  },
+  teacher: {
+    title: "Live Classes",
+    description: "Review the class schedule, enter active rooms, and keep post-class recordings easy to find.",
+    empty: "Scheduled online classes will appear here after you create them.",
+  },
+  admin: {
+    title: "Live Classes",
+    description: "Monitor current online sessions and review the institution's upcoming live class schedule.",
+    empty: "Scheduled online classes will appear here after staff create them.",
+  },
+};
+
 export default function LiveClasses() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const role = normalizeRole(user?.role);
+  const copy = ROLE_COPY[role] || ROLE_COPY.student;
   const academic = useAcademicEntities();
   const { subjects, enrollments } = academic;
   const child = role === "parent" ? buildParentChildSnapshot({ user, ...academic }) : null;
@@ -91,39 +115,31 @@ export default function LiveClasses() {
     return () => window.clearInterval(intervalId);
   }, []);
 
-  const scopedLiveClasses = useMemo(
-    () => {
-      const filteredClasses = filterLiveClassesForRole({
-        liveClasses,
-        role,
-        user,
-        subjects,
-        enrollments,
-      });
+  const scopedLiveClasses = useMemo(() => {
+    const filteredClasses = filterLiveClassesForRole({
+      liveClasses,
+      role,
+      user,
+      subjects,
+      enrollments,
+    });
 
-      const visibleNotifications = getVisibleNotifications({ notifications, user, enrollments, subjects });
-      const visibleLiveClassIds = new Set(
-        visibleNotifications.map((notification) => String(notification.live_class_id || "").trim()).filter(Boolean)
-      );
+    const visibleNotifications = getVisibleNotifications({ notifications, user, enrollments, subjects });
+    const visibleLiveClassIds = new Set(
+      visibleNotifications.map((notification) => String(notification.live_class_id || "").trim()).filter(Boolean)
+    );
 
-      const notificationDrivenClasses = liveClasses.filter((liveClass) =>
-        visibleLiveClassIds.has(String(liveClass.id || "").trim())
-      );
+    const notificationDrivenClasses = liveClasses.filter((liveClass) => visibleLiveClassIds.has(String(liveClass.id || "").trim()));
 
-      const uniqueClasses = new Map();
-      [...filteredClasses, ...notificationDrivenClasses].forEach((liveClass) => {
-        const key = String(liveClass.id || "").trim();
-        if (!key || uniqueClasses.has(key)) {
-          return;
-        }
+    const uniqueClasses = new Map();
+    [...filteredClasses, ...notificationDrivenClasses].forEach((liveClass) => {
+      const key = String(liveClass.id || "").trim();
+      if (!key || uniqueClasses.has(key)) return;
+      uniqueClasses.set(key, liveClass);
+    });
 
-        uniqueClasses.set(key, liveClass);
-      });
-
-      return sortLiveClassesByStart([...uniqueClasses.values()]);
-    },
-    [liveClasses, notifications, role, user, subjects, enrollments]
-  );
+    return sortLiveClassesByStart([...uniqueClasses.values()]);
+  }, [liveClasses, notifications, role, user, subjects, enrollments]);
 
   const nextClass = useMemo(() => getUpcomingLiveClass(scopedLiveClasses, now), [scopedLiveClasses, now]);
 
@@ -156,18 +172,32 @@ export default function LiveClasses() {
     recordings: scopedLiveClasses.filter((liveClass) => hasRecording(liveClass)).length,
   };
 
+  const statCards = [
+    { label: "Total", value: stats.total },
+    { label: "Live now", value: stats.live },
+    { label: "Upcoming", value: stats.upcoming },
+    { label: "Recordings", value: stats.recordings },
+  ];
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="bg-gradient-to-r from-red-600 via-indigo-600 to-blue-600 bg-clip-text text-3xl font-bold text-transparent">
-          Live Classes
-        </h1>
-        <p className="mt-1 text-slate-600">
-          {role === "parent"
-            ? "Read-only view of your child’s online classes, attendance, classroom entry, and recordings."
-            : "Open the classroom hub, track attendance, and review recordings after class."}
-        </p>
-      </div>
+      <section className="rounded-[2rem] border border-slate-200 bg-white/90 p-5 shadow-sm backdrop-blur-sm sm:p-6 lg:p-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-3xl">
+            <h1 className="text-3xl font-bold text-blue-700">Live Classes</h1>
+            <p className="mt-1 text-slate-600">{copy.description}</p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {statCards.map((item) => (
+              <div key={item.label} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">{item.label}</p>
+                <p className="mt-2 text-2xl font-bold text-slate-900">{item.value}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {nextClass ? (
         <Alert className="border-red-200 bg-red-50">
@@ -179,34 +209,7 @@ export default function LiveClasses() {
         </Alert>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Card className="bg-white/80 backdrop-blur-sm">
-          <CardContent className="p-6">
-            <p className="text-sm text-slate-500">Total Classes</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{stats.total}</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-white/80 backdrop-blur-sm">
-          <CardContent className="p-6">
-            <p className="text-sm text-slate-500">Live Now</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{stats.live}</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-white/80 backdrop-blur-sm">
-          <CardContent className="p-6">
-            <p className="text-sm text-slate-500">Upcoming</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{stats.upcoming}</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-white/80 backdrop-blur-sm">
-          <CardContent className="p-6">
-            <p className="text-sm text-slate-500">Recordings</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{stats.recordings}</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-4">
+      <div className="grid gap-4 sm:gap-5">
         {scopedLiveClasses.length > 0 ? (
           scopedLiveClasses.map((liveClass) => {
             const runtimeStatus = getLiveClassRuntimeStatus(liveClass, now);
@@ -218,76 +221,93 @@ export default function LiveClasses() {
               runtimeStatus !== "completed";
 
             return (
-              <Card key={liveClass.id} className="bg-white/85 backdrop-blur-sm">
-                <CardHeader className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div>
-                    <CardTitle className="text-xl text-slate-900">{liveClass.topic || liveClass.subject_name || "Online Class"}</CardTitle>
-                    <p className="mt-2 text-slate-600">{liveClass.subject_name || "Subject"}</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Badge className={getStatusBadgeClass(runtimeStatus)}>{runtimeStatus}</Badge>
-                      {attendanceEntry ? (
-                        <Badge className={getAttendanceBadgeClass(String(attendanceEntry.status || "").toLowerCase())}>
-                          {String(attendanceEntry.status || "").toLowerCase()}
-                        </Badge>
+              <Card key={liveClass.id} className="border-slate-200 bg-white/90 shadow-sm backdrop-blur-sm">
+                <CardContent className="p-5 sm:p-6">
+                  <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge className={getStatusBadgeClass(runtimeStatus)}>{runtimeStatus}</Badge>
+                        {attendanceEntry ? (
+                          <Badge className={getAttendanceBadgeClass(String(attendanceEntry.status || "").toLowerCase())}>
+                            {String(attendanceEntry.status || "").toLowerCase()}
+                          </Badge>
+                        ) : null}
+                        {hasRecording(liveClass) ? <Badge className="bg-emerald-100 text-emerald-700">recording</Badge> : null}
+                      </div>
+
+                      <h2 className="mt-4 text-2xl font-bold text-slate-950">{liveClass.topic || liveClass.subject_name || "Online Class"}</h2>
+                      <p className="mt-2 text-sm text-slate-600">{liveClass.subject_name || "Subject"}</p>
+
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                          <div className="flex items-center gap-2 text-slate-500">
+                            <CalendarDays className="h-4 w-4" />
+                            <span className="text-sm font-medium">Schedule</span>
+                          </div>
+                          <p className="mt-2 text-sm leading-6 text-slate-700">{formatLiveClassDateTime(liveClass)}</p>
+                        </div>
+                        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                          <div className="flex items-center gap-2 text-slate-500">
+                            <Clock3 className="h-4 w-4" />
+                            <span className="text-sm font-medium">Status</span>
+                          </div>
+                          <p className="mt-2 text-sm leading-6 text-slate-700">{getLiveClassCountdownLabel(liveClass, now)}</p>
+                        </div>
+                        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2 xl:col-span-1">
+                          <div className="flex items-center gap-2 text-slate-500">
+                            <Video className="h-4 w-4" />
+                            <span className="text-sm font-medium">Room</span>
+                          </div>
+                          <p className="mt-2 text-sm leading-6 text-slate-700">{String(liveClass.meeting_link || "").trim() ? "Link ready" : "Waiting for link"}</p>
+                        </div>
+                      </div>
+
+                      {liveClass.notes ? (
+                        <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-7 text-slate-600">
+                          {liveClass.notes}
+                        </div>
                       ) : null}
                     </div>
-                  </div>
-                  <div className="space-y-2 text-sm text-slate-500">
-                    <div className="flex items-center gap-2">
-                      <CalendarDays className="h-4 w-4" />
-                      <span>{formatLiveClassDateTime(liveClass)}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock3 className="h-4 w-4" />
-                      <span>{getLiveClassCountdownLabel(liveClass, now)}</span>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {liveClass.notes ? (
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
-                      {liveClass.notes}
-                    </div>
-                  ) : null}
 
-                  <div className="flex flex-wrap gap-3">
-                    <Button asChild variant="outline">
-                      <Link to={buildVirtualClassroomUrl(liveClass)}>
-                        <Video className="mr-2 h-4 w-4" />
-                        Join Class
-                      </Link>
-                    </Button>
-
-                    {canJoin ? (
-                      <Button onClick={() => joinMutation.mutate(liveClass)} disabled={joinMutation.isPending}>
-                        <PlayCircle className="mr-2 h-4 w-4" />
-                        Quick Join
-                      </Button>
-                    ) : null}
-
-                    {hasRecording(liveClass) ? (
-                      <Button asChild variant="outline">
-                        <a href={liveClass.recording_url} target="_blank" rel="noreferrer">
+                    <div className="flex w-full flex-col gap-3 lg:w-[15rem]">
+                      <Button asChild className="w-full">
+                        <Link to={buildVirtualClassroomUrl(liveClass)}>
                           <Video className="mr-2 h-4 w-4" />
-                          Watch Recording
-                        </a>
+                          Open Classroom
+                        </Link>
                       </Button>
-                    ) : null}
+
+                      {canJoin ? (
+                        <Button onClick={() => joinMutation.mutate(liveClass)} disabled={joinMutation.isPending} variant="outline" className="w-full">
+                          <PlayCircle className="mr-2 h-4 w-4" />
+                          Quick Join
+                        </Button>
+                      ) : null}
+
+                      {hasRecording(liveClass) ? (
+                        <Button asChild variant="outline" className="w-full">
+                          <a href={liveClass.recording_url} target="_blank" rel="noreferrer">
+                            <Video className="mr-2 h-4 w-4" />
+                            Watch Recording
+                          </a>
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </CardContent>
               </Card>
             );
           })
         ) : (
-          <Card className="border-dashed border-slate-300 bg-white/80 p-12 text-center">
-            <CardTitle className="mb-3 text-2xl">No online classes yet</CardTitle>
-            <p className="text-slate-600">
-              Scheduled online classes will appear here with countdowns and join actions. If your teacher just created one,
-              check Notifications or refresh the page in a moment.
-            </p>
+          <Card className="border-dashed border-slate-300 bg-white/85 p-8 text-center sm:p-12">
+            <CardTitle className="mb-3 text-2xl text-slate-900">No live classes yet</CardTitle>
+            <p className="mx-auto max-w-2xl text-sm leading-7 text-slate-600">{copy.empty}</p>
           </Card>
         )}
       </div>
     </div>
   );
 }
+
+
+

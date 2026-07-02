@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
+  ArrowUpRight,
   BellRing,
   BookOpen,
   Brain,
@@ -17,6 +18,7 @@ import {
   Menu,
   MessageSquareShare,
   School,
+  Search,
   ShieldCheck,
   Settings2,
   Timer,
@@ -106,10 +108,27 @@ const adminNavItems = [
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
 
+const mobileQuickAccessTitles = new Set(["Dashboard", "My Child", "Attendance", "Assignments", "Messages"]);
+
+const pageDescriptions = {
+  Dashboard: "Track progress, deadlines, and your next learning step in one place.",
+  TeacherDashboard: "Review class performance and respond quickly to student needs.",
+  ParentDashboard: "Stay up to date with your child's progress, attendance, and alerts.",
+  Subjects: "See subjects, marks, and performance trends together.",
+  TeacherStudents: "Manage student records and follow individual progress.",
+  TeacherAttendance: "Capture attendance faster with mobile-friendly classroom tools.",
+  Assignments: "Keep upcoming work, submissions, and due dates easy to follow.",
+  TeacherAssignments: "Create, review, and manage assignments without extra steps.",
+  Notifications: "Catch important updates without hunting through the app.",
+  Profile: "Update personal information and review account details.",
+  default: "A simpler school workspace designed for quick actions on web and mobile.",
+};
+
+const publicPages = new Set(["Welcome", "Home", "Login", "StudentLogin", "TeacherLogin", "ParentLogin", "AdminLogin"]);
+
 export default function Layout({ children, currentPageName }) {
   const location = useLocation();
   const { user, logout } = useAuth();
-  const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navScrollRef = useRef(null);
 
@@ -133,6 +152,7 @@ export default function Layout({ children, currentPageName }) {
     initialData: [],
     enabled: Boolean(user),
   });
+
   const visibleNotifications = getVisibleNotifications({ notifications, user, enrollments, subjects });
   const unreadCount = visibleNotifications.filter((notification) => !readNotificationReads(user?.email).includes(notification.id)).length;
   const navItems =
@@ -140,9 +160,18 @@ export default function Layout({ children, currentPageName }) {
       ? teacherNavItems
       : role === "parent"
         ? parentNavItems
-      : role === "admin"
-        ? adminNavItems
-        : studentNavItems;
+        : role === "admin"
+          ? adminNavItems
+          : studentNavItems;
+
+  const quickActions = useMemo(
+    () => navItems.filter((item) => mobileQuickAccessTitles.has(item.title)).slice(0, 4),
+    [navItems]
+  );
+  const currentPageTitle = navItems.find((item) => item.url === location.pathname)?.title || currentPageName;
+  const currentPageDescription = pageDescriptions[currentPageName] || pageDescriptions.default;
+  const primaryNavItems = navItems.slice(0, Math.min(6, navItems.length));
+  const moreNavItems = navItems.slice(Math.min(6, navItems.length));
 
   useEffect(() => {
     const container = navScrollRef.current;
@@ -159,47 +188,68 @@ export default function Layout({ children, currentPageName }) {
     }
   }, [currentPageName]);
 
-  if (
-    currentPageName === "Welcome" ||
-    currentPageName === "Home" ||
-    currentPageName === "Login" ||
-    currentPageName === "StudentLogin" ||
-    currentPageName === "TeacherLogin" ||
-    currentPageName === "ParentLogin" ||
-    currentPageName === "AdminLogin"
-  ) return <>{children}</>;
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname, location.search, location.hash]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      document.body.style.overflow = "";
+      return undefined;
+    }
+
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [mobileMenuOpen]);
+
+  if (publicPages.has(currentPageName)) {
+    return <>{children}</>;
+  }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
-      <div className="fixed left-0 right-0 top-0 z-50 border-b border-slate-200 bg-white/80 backdrop-blur-lg lg:hidden">
-        <div className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 shadow-lg">
+    <div className="min-h-screen bg-[linear-gradient(180deg,#f8fbff_0%,#f4f8ff_42%,#eef4ff_100%)] text-slate-900">
+      <div className="fixed left-0 right-0 top-0 z-50 border-b border-slate-200/80 bg-white/92 backdrop-blur-xl lg:hidden">
+        <div className="flex items-center justify-between px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))]">
+          <div className="min-w-0 flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 shadow-lg shadow-blue-500/20">
               <GraduationCap className="h-6 w-6 text-white" />
             </div>
-            <div>
-              <h1 className="font-bold text-slate-900">EduTrackX</h1>
-              <p className="text-xs text-slate-500 capitalize">{role} portal</p>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-slate-900">EduTrackX</p>
+              <p className="truncate text-xs text-slate-500 capitalize">{role} portal</p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={() => setMobileMenuOpen((current) => !current)}>
-            {mobileMenuOpen ? <X /> : <Menu />}
-          </Button>
+          <div className="flex items-center gap-2">
+            {unreadCount > 0 ? (
+              <Link
+                to={createPageUrl("Notifications")}
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm"
+              >
+                <BellRing className="h-4 w-4 text-blue-600" />
+                {unreadCount}
+              </Link>
+            ) : null}
+            <Button variant="ghost" size="icon" className="rounded-2xl" onClick={() => setMobileMenuOpen((current) => !current)}>
+              {mobileMenuOpen ? <X /> : <Menu />}
+            </Button>
+          </div>
         </div>
       </div>
 
       <aside
-        className={`fixed left-0 top-0 z-40 flex h-full w-72 flex-col border-r border-slate-200 bg-white/80 backdrop-blur-xl transition-transform duration-300 ${
+        className={`fixed left-0 top-0 z-40 flex h-full w-[18.5rem] flex-col border-r border-slate-200/80 bg-white/92 backdrop-blur-xl transition-transform duration-300 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         } lg:translate-x-0`}
       >
-        <div className="shrink-0 border-b border-slate-200 p-6">
+        <div className="shrink-0 border-b border-slate-200/80 p-6">
           <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 shadow-lg">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 shadow-lg shadow-blue-500/20">
               <GraduationCap className="h-7 w-7 text-white" />
             </div>
             <div>
-              <h1 className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-xl font-bold text-transparent">
+              <h1 className="bg-gradient-to-r from-blue-700 via-indigo-600 to-cyan-500 bg-clip-text text-xl font-bold text-transparent">
                 EduTrackX
               </h1>
               <p className="text-xs capitalize text-slate-500">{role} portal</p>
@@ -207,7 +257,7 @@ export default function Layout({ children, currentPageName }) {
           </div>
 
           {user ? (
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               <Badge variant="secondary" className="border-0 bg-orange-100 text-orange-700">
                 <Flame className="mr-1 h-3 w-3" />
                 {roleLabel}
@@ -220,40 +270,75 @@ export default function Layout({ children, currentPageName }) {
               ) : null}
             </div>
           ) : null}
-
-          <PwaControls />
+          <div className="mt-4">
+            <PwaControls />
+          </div>
         </div>
 
         <nav ref={navScrollRef} className="edutrackx-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth p-4">
-          <div className="space-y-1">
-            {navItems.map((item) => {
-              const isActive = location.pathname === item.url;
-              return (
-                <Link
-                  key={item.title}
-                  to={item.url}
-                  onClick={() => setMobileMenuOpen(false)}
-                  data-nav-active={isActive ? "true" : "false"}
-                  className={`flex items-center gap-3 rounded-xl px-4 py-3 transition-all duration-200 ${
-                    isActive
-                      ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/30"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  <item.icon className="h-5 w-5" />
-                  <span className="font-medium">{item.title}</span>
-                  {item.title === "Notifications" && unreadCount > 0 ? (
-                    <Badge className={`ml-auto ${isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-700"}`}>{unreadCount}</Badge>
-                  ) : null}
-                </Link>
-              );
-            })}
-          </div>
+          <div className="space-y-6">
+            <div>
+              <p className="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Main</p>
+              <div className="mt-2 space-y-1">
+                {primaryNavItems.map((item) => {
+                  const isActive = location.pathname === item.url;
+                  return (
+                    <Link
+                      key={item.title}
+                      to={item.url}
+                      onClick={() => setMobileMenuOpen(false)}
+                      data-nav-active={isActive ? "true" : "false"}
+                      className={`flex items-center gap-3 rounded-2xl px-4 py-3 transition-all duration-200 ${
+                        isActive
+                          ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 text-white shadow-lg shadow-blue-500/25"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <item.icon className="h-5 w-5" />
+                      <span className="font-medium">{item.title}</span>
+                      {item.title === "Notifications" && unreadCount > 0 ? (
+                        <Badge className={`ml-auto ${isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-700"}`}>{unreadCount}</Badge>
+                      ) : null}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            {moreNavItems.length > 0 ? (
+              <div>
+                <p className="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">More</p>
+                <div className="mt-2 space-y-1">
+                  {moreNavItems.map((item) => {
+                    const isActive = location.pathname === item.url;
+                    return (
+                      <Link
+                        key={item.title}
+                        to={item.url}
+                        onClick={() => setMobileMenuOpen(false)}
+                        data-nav-active={isActive ? "true" : "false"}
+                        className={`flex items-center gap-3 rounded-2xl px-4 py-3 transition-all duration-200 ${
+                          isActive
+                            ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 text-white shadow-lg shadow-blue-500/25"
+                            : "text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <item.icon className="h-5 w-5" />
+                        <span className="font-medium">{item.title}</span>
+                        {item.title === "Notifications" && unreadCount > 0 ? (
+                          <Badge className={`ml-auto ${isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-700"}`}>{unreadCount}</Badge>
+                        ) : null}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}          </div>
         </nav>
 
-        <div className="shrink-0 border-t border-slate-200 p-4">
+        <div className="shrink-0 border-t border-slate-200/80 p-4">
           {user ? (
-            <div className="mb-3 flex items-center gap-3">
+            <div className="mb-3 flex items-center gap-3 rounded-3xl border border-slate-200 bg-slate-50/80 p-3">
               <Avatar className="h-10 w-10 bg-gradient-to-br from-blue-600 to-indigo-600">
                 <AvatarFallback className="bg-gradient-to-br from-blue-600 to-indigo-600 font-semibold text-white">
                   {user.full_name?.charAt(0) || "U"}
@@ -267,7 +352,7 @@ export default function Layout({ children, currentPageName }) {
           ) : null}
           <Button
             variant="outline"
-            className="w-full justify-start border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+            className="w-full justify-start rounded-2xl border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
             onClick={() => logout()}
           >
             <LogOut className="mr-2 h-4 w-4" />
@@ -276,28 +361,83 @@ export default function Layout({ children, currentPageName }) {
         </div>
       </aside>
 
-      <main className="min-h-screen pt-20 lg:ml-72 lg:pt-0">
-        <div className="p-6 lg:p-8">
-          <div className="mb-4 flex justify-end">
+      <main className="min-h-screen pb-28 pt-24 lg:ml-[18.5rem] lg:pb-8 lg:pt-0">
+        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
+          <div className="mb-5 hidden items-center justify-end gap-3 lg:flex">
+            {unreadCount > 0 ? (
+              <Link
+                to={createPageUrl("Notifications")}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-700"
+              >
+                <BellRing className="h-4 w-4" />
+                {unreadCount} unread
+              </Link>
+            ) : null}
             <Button
               variant="outline"
-              className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+              className="rounded-full border-red-200 bg-white text-red-600 shadow-sm hover:bg-red-50 hover:text-red-700"
               onClick={() => logout()}
             >
               <LogOut className="mr-2 h-4 w-4" />
               Logout
             </Button>
           </div>
-          {children}
+
+          <div className="rounded-[2rem]">{children}</div>
         </div>
       </main>
 
+      {quickActions.length > 0 ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl lg:hidden">
+          <div className="mx-auto grid max-w-xl grid-cols-5 gap-2">
+            {quickActions.map((item) => {
+              const isActive = location.pathname === item.url;
+              return (
+                <Link
+                  key={item.title}
+                  to={item.url}
+                  className={`flex min-h-[4.25rem] flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition ${
+                    isActive
+                      ? "bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 text-white shadow-lg shadow-blue-500/20"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <item.icon className="h-5 w-5" />
+                  <span className="mt-1 text-[11px] font-semibold leading-4">
+                    {item.title.replace("Dashboard", "Home").replace("Assignments", "Tasks")}
+                  </span>
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              className={`min-h-[4.25rem] rounded-2xl px-2 py-2 text-center transition ${
+                mobileMenuOpen
+                  ? "bg-slate-900 text-white shadow-lg shadow-slate-900/15"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+              onClick={() => setMobileMenuOpen((current) => !current)}
+            >
+              {mobileMenuOpen ? <X className="mx-auto h-5 w-5" /> : <Menu className="mx-auto h-5 w-5" />}
+              <span className="mt-1 block text-[11px] font-semibold leading-4">Menu</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {mobileMenuOpen ? (
         <div
-          className="fixed inset-0 z-30 bg-black/20 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-sm lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       ) : null}
     </div>
   );
 }
+
+
+
+
+
+
+

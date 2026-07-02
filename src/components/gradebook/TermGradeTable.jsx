@@ -52,10 +52,10 @@ function getTrendIcon(percentage) {
 }
 
 function formatDate(value) {
-  if (!value) return "—";
+  if (!value) return "N/A";
 
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  if (Number.isNaN(date.getTime())) return "N/A";
 
   return date.toLocaleDateString("en-US", {
     month: "short",
@@ -71,7 +71,7 @@ function getSubjectSummary(subjectMarks) {
       totalScore: 0,
       totalMax: 0,
       totalWeightage: 0,
-      letterGrade: "—",
+      letterGrade: "N/A",
       gpaPoints: null,
     };
   }
@@ -130,7 +130,7 @@ export default function TermGradeTable({ enrollments, subjects, marks }) {
                 <div>
                   <h4 className="font-semibold text-slate-900">{subject.name}</h4>
                   <p className="text-sm text-slate-500">
-                    {subject.code || "No code"} • {toNumber(subject.credits, 0)} credits
+                    {subject.code || "No code"} - {toNumber(subject.credits, 0)} credits
                   </p>
                 </div>
               </div>
@@ -251,7 +251,7 @@ export default function TermGradeTable({ enrollments, subjects, marks }) {
                       Overall
                     </td>
                     <td className="px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {summary.averagePercentage !== null ? `${summary.totalScore}/${summary.totalMax}` : "—"}
+                      {summary.averagePercentage !== null ? `${summary.totalScore}/${summary.totalMax}` : "N/A"}
                     </td>
                     <td className="px-4 py-3 text-center text-sm font-bold">
                       {summary.averagePercentage !== null ? (
@@ -269,11 +269,11 @@ export default function TermGradeTable({ enrollments, subjects, marks }) {
                           {summary.averagePercentage.toFixed(1)}%
                         </span>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-400">N/A</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-center text-sm font-semibold text-slate-900">
-                      {summary.averagePercentage !== null ? `${summary.totalWeightage}%` : "—"}
+                      {summary.averagePercentage !== null ? `${summary.totalWeightage}%` : "N/A"}
                     </td>
                     <td className="px-4 py-3 text-center">
                       {summary.averagePercentage !== null ? (
@@ -281,7 +281,7 @@ export default function TermGradeTable({ enrollments, subjects, marks }) {
                           {summary.letterGrade}
                         </Badge>
                       ) : (
-                        <span className="text-sm text-slate-400">—</span>
+                        <span className="text-sm text-slate-400">N/A</span>
                       )}
                     </td>
                     <td className="px-4 py-3" />
@@ -295,3 +295,4 @@ export default function TermGradeTable({ enrollments, subjects, marks }) {
     </div>
   );
 }
+

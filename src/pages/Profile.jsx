@@ -335,7 +335,7 @@ export default function Profile() {
             {user.full_name?.charAt(0) || "U"}
           </AvatarFallback>
         </Avatar>
-        <h1 className="text-3xl font-bold text-slate-900">{user.full_name}</h1>
+        <h1 className="text-3xl font-bold text-blue-700">{user.full_name}</h1>
         <p className="mt-1 text-slate-600">{user.email}</p>
         <Badge variant="secondary" className="mt-2 bg-slate-100 text-slate-700">
           {getRoleLabel(role)}
@@ -714,3 +714,4 @@ export default function Profile() {
     </div>
   );
 }
+

@@ -172,11 +172,11 @@ export default function TeacherStudents() {
             <div className="grid gap-4 md:grid-cols-3">
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="text-sm text-slate-500">Overall Attendance</p>
-                <p className="text-3xl font-bold text-slate-900">{selectedStudent.overallAttendance?.toFixed(1) ?? "N/A"}%</p>
+                <p className="text-3xl font-bold text-blue-700">{selectedStudent.overallAttendance?.toFixed(1) ?? "N/A"}%</p>
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="text-sm text-slate-500">Overall Average</p>
-                <p className="text-3xl font-bold text-slate-900">{selectedStudent.overallAverage?.toFixed(1) ?? "N/A"}%</p>
+                <p className="text-3xl font-bold text-blue-700">{selectedStudent.overallAverage?.toFixed(1) ?? "N/A"}%</p>
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="text-sm text-slate-500">Current Status</p>
@@ -273,3 +273,4 @@ export default function TeacherStudents() {
     </div>
   );
 }
+

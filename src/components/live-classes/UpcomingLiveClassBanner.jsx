@@ -27,21 +27,21 @@ export default function UpcomingLiveClassBanner({
 
   return (
     <Card className="border-red-200 bg-gradient-to-r from-red-50 via-white to-indigo-50">
-      <CardContent className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
+      <CardContent className="flex flex-col gap-4 p-4 sm:p-5 md:flex-row md:items-center md:justify-between">
         <div className="space-y-2">
-          <div className="flex items-center gap-2 text-red-600">
+          <div className="flex flex-wrap items-center gap-2 text-red-600">
             <Radio className="h-4 w-4" />
-            <span className="text-sm font-semibold uppercase tracking-[0.25em]">{getLiveClassCountdownLabel(liveClass, now)}</span>
+            <span className="text-xs font-semibold uppercase tracking-[0.25em]">{getLiveClassCountdownLabel(liveClass, now)}</span>
           </div>
           <div>
-            <p className="text-lg font-semibold text-slate-900">{title}</p>
-            <p className="text-sm text-slate-600">
+            <p className="text-base font-semibold text-slate-900 sm:text-lg">{title}</p>
+            <p className="text-sm leading-6 text-slate-600">
               {liveClass.subject_name || "Class"} - {liveClass.topic || "Online session"} at {formatLiveClassDateTime(liveClass)}.
             </p>
-            {description ? <p className="mt-1 text-sm text-slate-500">{description}</p> : null}
+            {description ? <p className="mt-1 text-sm leading-6 text-slate-500">{description}</p> : null}
           </div>
         </div>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <Button asChild>
             <Link to={classroomUrl}>
               <Radio className="mr-2 h-4 w-4" />

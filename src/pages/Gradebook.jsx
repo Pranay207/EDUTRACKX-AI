@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { entities } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
+import { normalizeId } from "@/lib/portalData";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +27,10 @@ function toNumber(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function lower(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
 function calculatePercentage(mark) {
   const maxMarks = toNumber(mark?.max_marks);
   if (!maxMarks) return 0;
@@ -33,7 +38,7 @@ function calculatePercentage(mark) {
 }
 
 function calculateSubjectAverage(subjectId, marks) {
-  const subjectMarks = marks.filter((mark) => mark.subject_id === subjectId);
+  const subjectMarks = marks.filter((mark) => normalizeId(mark.subject_id) === normalizeId(subjectId));
   if (subjectMarks.length === 0) return null;
 
   const weightedScore = subjectMarks.reduce((sum, mark) => {
@@ -67,6 +72,7 @@ export default function Gradebook() {
   const [showPredictor, setShowPredictor] = useState(false);
   const normalizedRole = String(user?.role || "student").toLowerCase();
   const isStudentView = normalizedRole === "student";
+  const userEmail = lower(user?.email);
 
   const { data: terms = [] } = useQuery({
     queryKey: ["terms"],
@@ -92,20 +98,54 @@ export default function Gradebook() {
     initialData: [],
   });
 
-  const visibleEnrollments = enrollments.filter((enrollment) => enrollment.status !== "dropped");
+  const visibleEnrollments = enrollments.filter((enrollment) => {
+    if (String(enrollment.status || "").toLowerCase() === "dropped") {
+      return false;
+    }
+
+    if (!isStudentView) {
+      return true;
+    }
+
+    return lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by) === userEmail;
+  });
+
+  const visibleSubjectIds = new Set(visibleEnrollments.map((enrollment) => normalizeId(enrollment.subject_id)));
+  const visibleTermIds = new Set(visibleEnrollments.map((enrollment) => normalizeId(enrollment.term_id)));
+  const visibleSubjects = subjects.filter((subject) => visibleSubjectIds.has(normalizeId(subject.id)));
+  const visibleMarks = isStudentView
+    ? marks.filter((mark) => {
+        if (!visibleSubjectIds.has(normalizeId(mark.subject_id))) {
+          return false;
+        }
+
+        const studentOwner = lower(mark.student_email || mark.studentEmail);
+        const createdBy = lower(mark.created_by);
+
+        if (studentOwner) {
+          return studentOwner === userEmail;
+        }
+
+        if (createdBy) {
+          return createdBy === userEmail;
+        }
+
+        return true;
+      })
+    : marks.filter((mark) => visibleSubjectIds.has(normalizeId(mark.subject_id)));
 
   const calculateTermGPA = (termId) => {
-    const termEnrollments = visibleEnrollments.filter((enrollment) => enrollment.term_id === termId);
+    const termEnrollments = visibleEnrollments.filter((enrollment) => normalizeId(enrollment.term_id) === normalizeId(termId));
     if (termEnrollments.length === 0) return null;
 
     let totalWeightedPoints = 0;
     let totalCredits = 0;
 
     termEnrollments.forEach((enrollment) => {
-      const subject = subjects.find((entry) => entry.id === enrollment.subject_id);
+      const subject = visibleSubjects.find((entry) => normalizeId(entry.id) === normalizeId(enrollment.subject_id));
       if (!subject) return;
 
-      const averagePercentage = calculateSubjectAverage(subject.id, marks);
+      const averagePercentage = calculateSubjectAverage(subject.id, visibleMarks);
       if (averagePercentage === null) return;
 
       const credits = toNumber(subject.credits, 0);
@@ -117,18 +157,18 @@ export default function Gradebook() {
   };
 
   const calculateCumulativeGPA = () => {
-    const uniqueTermIds = [...new Set(visibleEnrollments.map((enrollment) => enrollment.term_id))];
+    const uniqueTermIds = [...new Set(visibleEnrollments.map((enrollment) => normalizeId(enrollment.term_id)))];
     let totalWeightedPoints = 0;
     let totalCredits = 0;
 
     uniqueTermIds.forEach((termId) => {
       visibleEnrollments
-        .filter((enrollment) => enrollment.term_id === termId)
+        .filter((enrollment) => normalizeId(enrollment.term_id) === normalizeId(termId))
         .forEach((enrollment) => {
-          const subject = subjects.find((entry) => entry.id === enrollment.subject_id);
+          const subject = visibleSubjects.find((entry) => normalizeId(entry.id) === normalizeId(enrollment.subject_id));
           if (!subject) return;
 
-          const averagePercentage = calculateSubjectAverage(subject.id, marks);
+          const averagePercentage = calculateSubjectAverage(subject.id, visibleMarks);
           if (averagePercentage === null) return;
 
           const credits = toNumber(subject.credits, 0);
@@ -140,23 +180,22 @@ export default function Gradebook() {
     return totalCredits > 0 ? (totalWeightedPoints / totalCredits).toFixed(2) : "N/A";
   };
 
-  const termsWithEnrollments = terms.filter((term) =>
-    visibleEnrollments.some((enrollment) => enrollment.term_id === term.id)
-  );
+  const termsWithEnrollments = terms.filter((term) => visibleTermIds.has(normalizeId(term.id)));
 
   const displayedTerms =
     selectedTerm === "all"
       ? termsWithEnrollments
-      : termsWithEnrollments.filter((term) => term.id === selectedTerm);
+      : termsWithEnrollments.filter((term) => normalizeId(term.id) === normalizeId(selectedTerm));
 
   const cumulativeGPA = calculateCumulativeGPA();
   const totalCredits = visibleEnrollments.reduce((sum, enrollment) => {
-    const subject = subjects.find((entry) => entry.id === enrollment.subject_id);
+    const subject = visibleSubjects.find((entry) => normalizeId(entry.id) === normalizeId(enrollment.subject_id));
     return sum + toNumber(subject?.credits, 0);
   }, 0);
+
   const subjectRiskProfiles = buildSubjectRiskProfiles({
-    subjects,
-    marks,
+    subjects: visibleSubjects,
+    marks: visibleMarks,
     attendance: [],
     studySessions: [],
     assignments: [],
@@ -167,15 +206,13 @@ export default function Gradebook() {
     <div className="space-y-6">
       <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
         <div>
-          <h1 className="bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-3xl font-bold text-transparent">
-            Gradebook
-          </h1>
-          <p className="mt-1 text-gray-600">Track enrolled courses, assessments, and term-wise grade points.</p>
+          <h1 className="text-3xl font-bold text-blue-700">Gradebook</h1>
+          <p className="mt-1 text-slate-600">Track enrolled courses, assessments, and term-wise grade points.</p>
         </div>
 
         <Button
           onClick={() => setShowPredictor(true)}
-          className="bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700"
+          className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700"
         >
           <Brain className="mr-2 h-4 w-4" />
           AI Grade Predictor
@@ -184,44 +221,44 @@ export default function Gradebook() {
 
       {showPredictor ? (
         <AIGradePredictor
-          subjects={subjects}
-          marks={marks}
+          subjects={visibleSubjects}
+          marks={visibleMarks}
           enrollments={visibleEnrollments}
-          terms={terms}
+          terms={termsWithEnrollments}
           onClose={() => setShowPredictor(false)}
         />
       ) : null}
 
       <div className="grid gap-4 md:grid-cols-4">
-        <Card className="border-purple-200 bg-gradient-to-br from-purple-50 to-blue-50">
+        <Card className="border-blue-200 bg-gradient-to-br from-blue-50 to-indigo-50">
           <CardContent className="p-6 text-center">
-            <Trophy className="mx-auto mb-3 h-10 w-10 text-purple-600" />
-            <p className="text-3xl font-bold text-purple-700">{cumulativeGPA}</p>
-            <p className="text-sm text-purple-600">Cumulative CGPA</p>
+            <Trophy className="mx-auto mb-3 h-10 w-10 text-blue-600" />
+            <p className="text-3xl font-bold text-blue-700">{cumulativeGPA}</p>
+            <p className="text-sm text-blue-600">Cumulative CGPA</p>
           </CardContent>
         </Card>
 
-        <Card className="border-blue-200 bg-gradient-to-br from-blue-50 to-cyan-50">
+        <Card className="border-cyan-200 bg-gradient-to-br from-cyan-50 to-blue-50">
           <CardContent className="p-6 text-center">
-            <BookOpen className="mx-auto mb-3 h-10 w-10 text-blue-600" />
-            <p className="text-3xl font-bold text-blue-700">{totalCredits}</p>
-            <p className="text-sm text-blue-600">Enrolled Credits</p>
+            <BookOpen className="mx-auto mb-3 h-10 w-10 text-cyan-600" />
+            <p className="text-3xl font-bold text-cyan-700">{totalCredits}</p>
+            <p className="text-sm text-cyan-600">Enrolled Credits</p>
           </CardContent>
         </Card>
 
-        <Card className="border-green-200 bg-gradient-to-br from-green-50 to-emerald-50">
+        <Card className="border-emerald-200 bg-gradient-to-br from-emerald-50 to-green-50">
           <CardContent className="p-6 text-center">
-            <Award className="mx-auto mb-3 h-10 w-10 text-green-600" />
-            <p className="text-3xl font-bold text-green-700">{marks.length}</p>
-            <p className="text-sm text-green-600">Total Assessments</p>
+            <Award className="mx-auto mb-3 h-10 w-10 text-emerald-600" />
+            <p className="text-3xl font-bold text-emerald-700">{visibleMarks.length}</p>
+            <p className="text-sm text-emerald-600">Total Assessments</p>
           </CardContent>
         </Card>
 
-        <Card className="border-orange-200 bg-gradient-to-br from-orange-50 to-amber-50">
+        <Card className="border-indigo-200 bg-gradient-to-br from-indigo-50 to-slate-50">
           <CardContent className="p-6 text-center">
-            <Calendar className="mx-auto mb-3 h-10 w-10 text-orange-600" />
-            <p className="text-3xl font-bold text-orange-700">{termsWithEnrollments.length}</p>
-            <p className="text-sm text-orange-600">Academic Terms</p>
+            <Calendar className="mx-auto mb-3 h-10 w-10 text-indigo-600" />
+            <p className="text-3xl font-bold text-indigo-700">{termsWithEnrollments.length}</p>
+            <p className="text-sm text-indigo-600">Academic Terms</p>
           </CardContent>
         </Card>
       </div>
@@ -240,9 +277,7 @@ export default function Gradebook() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-semibold text-slate-900">{profile.subject.name}</p>
-                    <p className="text-sm text-slate-500">
-                      Predicted final {profile.predictedFinal.toFixed(1)}%
-                    </p>
+                    <p className="text-sm text-slate-500">Predicted final {profile.predictedFinal.toFixed(1)}%</p>
                   </div>
                   <Badge
                     className={
@@ -295,9 +330,7 @@ export default function Gradebook() {
       {displayedTerms.length === 0 ? (
         <Card className="p-12 text-center">
           <GraduationCap className="mx-auto mb-4 h-16 w-16 text-slate-400" />
-          <h3 className="mb-2 text-xl font-semibold text-slate-900">
-            {isStudentView ? "No enrolled courses yet" : "No enrolled courses yet"}
-          </h3>
+          <h3 className="mb-2 text-xl font-semibold text-slate-900">No enrolled courses yet</h3>
           <p className="text-slate-600">
             {isStudentView
               ? "Your gradebook will appear here after you enroll in a course and your teachers start adding marks."
@@ -312,10 +345,10 @@ export default function Gradebook() {
       ) : (
         <div className="space-y-6">
           {displayedTerms.map((term) => {
-            const termEnrollments = visibleEnrollments.filter((enrollment) => enrollment.term_id === term.id);
+            const termEnrollments = visibleEnrollments.filter((enrollment) => normalizeId(enrollment.term_id) === normalizeId(term.id));
             const courseCount = termEnrollments.length;
             const termCredits = termEnrollments.reduce((sum, enrollment) => {
-              const subject = subjects.find((entry) => entry.id === enrollment.subject_id);
+              const subject = visibleSubjects.find((entry) => normalizeId(entry.id) === normalizeId(enrollment.subject_id));
               return sum + toNumber(subject?.credits, 0);
             }, 0);
             const termGPA = calculateTermGPA(term.id);
@@ -331,15 +364,15 @@ export default function Gradebook() {
                           {term.status || "active"}
                         </Badge>
                         <span>{courseCount} courses</span>
-                        <span>•</span>
+                        <span>-</span>
                         <span>{termCredits} credits</span>
                       </div>
                     </div>
 
                     <div className="text-right">
                       <div className="mb-1 text-sm text-slate-600">Term CGPA</div>
-                      <div className="flex items-center justify-end gap-2 text-3xl font-bold text-purple-700">
-                        {termGPA || "—"}
+                      <div className="flex items-center justify-end gap-2 text-3xl font-bold text-blue-700">
+                        {termGPA || "N/A"}
                         {termGPA ? <TrendingUp className="h-6 w-6" /> : null}
                       </div>
                     </div>
@@ -347,7 +380,7 @@ export default function Gradebook() {
                 </CardHeader>
 
                 <CardContent className="p-6">
-                  <TermGradeTable enrollments={termEnrollments} subjects={subjects} marks={marks} />
+                  <TermGradeTable enrollments={termEnrollments} subjects={visibleSubjects} marks={visibleMarks} />
                 </CardContent>
               </Card>
             );

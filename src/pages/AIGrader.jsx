@@ -54,7 +54,7 @@ export default function AIGrader() {
               <Cpu className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+              <h1 className="text-4xl font-bold text-blue-700">
                 AI Auto-Grader
               </h1>
               <p className="text-gray-600">Instant, intelligent assignment evaluation with personalized feedback</p>
@@ -163,6 +163,7 @@ export default function AIGrader() {
     </div>
   );
 }
+
 
 
 

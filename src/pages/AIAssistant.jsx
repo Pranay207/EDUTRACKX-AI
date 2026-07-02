@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { entities } from "@/api";
 import * as aiService from "@/api/aiService";
 import { useQuery } from "@tanstack/react-query";
@@ -21,10 +21,15 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/AuthContext";
+import { normalizeId } from "@/lib/portalData";
 import { buildSubjectRiskProfiles } from "@/lib/academicIntelligence";
 
 function getCoachKey(email) {
   return `edutrackx_ai_coach_${email || "student"}`;
+}
+
+function lower(value) {
+  return String(value || "").trim().toLowerCase();
 }
 
 const STALE_FALLBACK_MARKERS = [
@@ -58,6 +63,7 @@ export default function AIAssistant() {
   const [activeIntervention, setActiveIntervention] = useState(null);
   const [coachMemory, setCoachMemory] = useState(null);
   const messagesEndRef = useRef(null);
+  const userEmail = lower(user?.email);
 
   const { data: subjects = [] } = useQuery({
     queryKey: ["subjects"],
@@ -89,12 +95,89 @@ export default function AIAssistant() {
     initialData: [],
   });
 
+  const { data: enrollments = [] } = useQuery({
+    queryKey: ["enrollments"],
+    queryFn: () => entities.Enrollment.list(),
+    initialData: [],
+  });
+
+  const enrolledSubjectIds = useMemo(
+    () =>
+      new Set(
+        enrollments
+          .filter((enrollment) => String(enrollment.status || "").toLowerCase() !== "dropped")
+          .filter((enrollment) => lower(enrollment.student_email || enrollment.studentEmail || enrollment.created_by) === userEmail)
+          .map((enrollment) => normalizeId(enrollment.subject_id))
+      ),
+    [enrollments, userEmail]
+  );
+
+  const visibleSubjects = useMemo(
+    () => subjects.filter((subject) => enrolledSubjectIds.has(normalizeId(subject.id)) || lower(subject.created_by) === userEmail),
+    [subjects, enrolledSubjectIds, userEmail]
+  );
+
+  const visibleSubjectIds = useMemo(() => new Set(visibleSubjects.map((subject) => normalizeId(subject.id))), [visibleSubjects]);
+
+  const visibleMarks = useMemo(
+    () =>
+      marks.filter((mark) => {
+        if (!visibleSubjectIds.has(normalizeId(mark.subject_id))) {
+          return false;
+        }
+
+        const studentOwner = lower(mark.student_email || mark.studentEmail);
+        const createdBy = lower(mark.created_by);
+
+        if (studentOwner) {
+          return studentOwner === userEmail;
+        }
+
+        if (createdBy) {
+          return createdBy === userEmail;
+        }
+
+        return true;
+      }),
+    [marks, userEmail, visibleSubjectIds]
+  );
+
+  const visibleAssignments = useMemo(
+    () => assignments.filter((assignment) => visibleSubjectIds.has(normalizeId(assignment.subject_id))),
+    [assignments, visibleSubjectIds]
+  );
+
+  const visibleInterventions = useMemo(
+    () =>
+      interventions.filter((intervention) => {
+        if (!visibleSubjectIds.has(normalizeId(intervention.subject_id))) {
+          return false;
+        }
+
+        const studentOwner = lower(intervention.student_email || intervention.studentEmail || intervention.created_by);
+        return !studentOwner || studentOwner === userEmail;
+      }),
+    [interventions, userEmail, visibleSubjectIds]
+  );
+
+  const visibleStudySessions = useMemo(
+    () =>
+      studySessions.filter((session) => {
+        const studentOwner = lower(session.student_email || session.studentEmail || session.created_by);
+        if (studentOwner) {
+          return studentOwner === userEmail;
+        }
+        return visibleSubjectIds.has(normalizeId(session.subject_id));
+      }),
+    [studySessions, userEmail, visibleSubjectIds]
+  );
+
   const coachProfiles = buildSubjectRiskProfiles({
-    subjects,
-    marks,
+    subjects: visibleSubjects,
+    marks: visibleMarks,
     attendance: [],
-    studySessions,
-    assignments,
+    studySessions: visibleStudySessions,
+    assignments: visibleAssignments,
     assignmentSubmissions: [],
   });
 
@@ -124,15 +207,16 @@ export default function AIAssistant() {
     const subjectId = urlParams.get("subject");
 
     if (interventionId) {
-      const intervention = interventions.find((item) => item.id === interventionId);
+      const intervention = visibleInterventions.find((item) => item.id === interventionId);
       if (intervention) {
         setActiveIntervention(intervention);
         showInterventionHelp(intervention, subjectId);
+        return;
       }
-    } else {
-      showProactiveWelcome();
     }
-  }, [interventions, user?.email]);
+
+    showProactiveWelcome();
+  }, [user?.email, visibleInterventions]);
 
   useEffect(() => {
     if (!user?.email || messages.length === 0 || typeof window === "undefined") return;
@@ -157,10 +241,10 @@ export default function AIAssistant() {
   }, [messages]);
 
   const showProactiveWelcome = () => {
-    const unreadRisks = interventions.filter(
+    const unreadRisks = visibleInterventions.filter(
       (intervention) => intervention.type === "risk_alert" && !intervention.is_read
     );
-    const recentMotivation = interventions.find(
+    const recentMotivation = visibleInterventions.find(
       (intervention) =>
         (intervention.type === "motivation" || intervention.type === "study_tip") && !intervention.is_dismissed
     );
@@ -186,7 +270,7 @@ export default function AIAssistant() {
   };
 
   const showInterventionHelp = async (intervention, subjectId) => {
-    const subject = subjects.find((item) => item.id === subjectId);
+    const subject = visibleSubjects.find((item) => item.id === subjectId);
     const contextMessage = `I've analyzed your performance in ${subject?.name || "this subject"} and identified some concerns.\n\n${intervention.message}\n\nLet me help you create a detailed recovery plan. What specific areas are you struggling with most?`;
 
     setMessages([
@@ -216,29 +300,29 @@ export default function AIAssistant() {
 
     try {
       const context = {
-        subjects: subjects.map((subject) => ({
+        subjects: visibleSubjects.map((subject) => ({
           name: subject.name,
           code: subject.code,
           teacher: subject.teacher,
         })),
-        recentMarks: marks.slice(0, 10).map((mark) => ({
-          subject: subjects.find((subject) => subject.id === mark.subject_id)?.name,
+        recentMarks: visibleMarks.slice(0, 10).map((mark) => ({
+          subject: visibleSubjects.find((subject) => subject.id === mark.subject_id)?.name,
           title: mark.title,
           score: `${mark.marks_obtained}/${mark.max_marks}`,
-          percentage: ((mark.marks_obtained / mark.max_marks) * 100).toFixed(1),
+          percentage: mark.max_marks ? ((mark.marks_obtained / mark.max_marks) * 100).toFixed(1) : "0.0",
         })),
-        pendingAssignments: assignments
+        pendingAssignments: visibleAssignments
           .filter((assignment) => assignment.status !== "completed")
           .map((assignment) => ({
-            subject: subjects.find((subject) => subject.id === assignment.subject_id)?.name,
+            subject: visibleSubjects.find((subject) => subject.id === assignment.subject_id)?.name,
             title: assignment.title,
             due_date: assignment.due_date,
             priority: assignment.priority,
           })),
-        activeInterventions: interventions
+        activeInterventions: visibleInterventions
           .filter((intervention) => !intervention.is_dismissed && intervention.type === "risk_alert")
           .map((intervention) => ({
-            subject: subjects.find((subject) => subject.id === intervention.subject_id)?.name,
+            subject: visibleSubjects.find((subject) => subject.id === intervention.subject_id)?.name,
             severity: intervention.severity,
             message: intervention.message,
           })),
@@ -296,18 +380,16 @@ export default function AIAssistant() {
     { label: "Analyze Performance", action: "Analyze my current academic performance", icon: TrendingUp },
   ];
 
-  const unreadRisks = interventions.filter(
+  const unreadRisks = visibleInterventions.filter(
     (intervention) => intervention.type === "risk_alert" && !intervention.is_read
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-50 via-blue-50 to-cyan-50 p-6">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-slate-50 to-cyan-50 p-6">
       <div className="mx-auto max-w-5xl">
         <div className="mb-6">
-          <h1 className="mb-2 bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-3xl font-bold text-transparent">
-            AI Study Assistant
-          </h1>
-          <p className="text-gray-600">Your personal academic mentor, powered by AI</p>
+          <h1 className="mb-2 text-3xl font-bold text-blue-700">AI Study Assistant</h1>
+          <p className="text-slate-600">Your personal academic mentor, powered by AI</p>
         </div>
 
         {unreadRisks.length > 0 && !activeIntervention ? (
@@ -350,16 +432,16 @@ export default function AIAssistant() {
 
         {messages.length <= 1 ? (
           <div className="mb-6">
-            <h3 className="mb-3 text-sm font-semibold text-gray-700">Quick Actions</h3>
+            <h3 className="mb-3 text-sm font-semibold text-slate-700">Quick Actions</h3>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {quickActions.map((quickAction) => (
                 <Button
                   key={quickAction.label}
                   variant="outline"
                   onClick={() => handleQuickAction(quickAction.action)}
-                  className="h-auto flex-col gap-2 p-4 hover:border-purple-300 hover:bg-purple-50"
+                  className="h-auto flex-col gap-2 p-4 hover:border-blue-300 hover:bg-blue-50"
                 >
-                  <quickAction.icon className="h-5 w-5 text-purple-600" />
+                  <quickAction.icon className="h-5 w-5 text-blue-600" />
                   <span className="text-center text-xs">{quickAction.label}</span>
                 </Button>
               ))}
@@ -408,9 +490,9 @@ export default function AIAssistant() {
         </Card>
 
         <Card className="mb-6 shadow-xl">
-          <CardHeader className="border-b bg-gradient-to-r from-purple-50 to-blue-50">
+          <CardHeader className="border-b bg-gradient-to-r from-blue-50 to-indigo-50">
             <CardTitle className="flex items-center gap-2">
-              <Bot className="h-6 w-6 text-purple-600" />
+              <Bot className="h-6 w-6 text-blue-600" />
               Chat with AI Assistant
               {activeIntervention ? (
                 <Badge className="ml-2 bg-orange-200 text-orange-900">Intervention Mode</Badge>
@@ -418,7 +500,7 @@ export default function AIAssistant() {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="h-[500px] overflow-y-auto p-6 space-y-4">
+            <div className="h-[500px] overflow-y-auto space-y-4 p-6">
               <AnimatePresence>
                 {messages.map((message, index) => (
                   <motion.div
@@ -431,8 +513,8 @@ export default function AIAssistant() {
                     <div
                       className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full ${
                         message.role === "user"
-                          ? "bg-gradient-to-br from-blue-500 to-purple-500"
-                          : "bg-gradient-to-br from-purple-500 to-pink-500"
+                          ? "bg-gradient-to-br from-blue-500 to-indigo-500"
+                          : "bg-gradient-to-br from-blue-500 to-cyan-500"
                       }`}
                     >
                       {message.role === "user" ? (
@@ -441,11 +523,11 @@ export default function AIAssistant() {
                         <Sparkles className="h-5 w-5 text-white" />
                       )}
                     </div>
-                    <div className={`flex-1 max-w-[80%] ${message.role === "user" ? "text-right" : ""}`}>
+                    <div className={`max-w-[80%] flex-1 ${message.role === "user" ? "text-right" : ""}`}>
                       <div
                         className={`inline-block rounded-2xl p-4 ${
                           message.role === "user"
-                            ? "bg-gradient-to-r from-blue-500 to-purple-500 text-white"
+                            ? "bg-gradient-to-r from-blue-500 to-indigo-500 text-white"
                             : message.isError
                               ? "border border-red-300 bg-red-100 text-red-900"
                               : "border border-gray-200 bg-white"
@@ -463,14 +545,14 @@ export default function AIAssistant() {
 
               {isLoading ? (
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-purple-500 to-pink-500">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-cyan-500">
                     <Sparkles className="h-5 w-5 text-white" />
                   </div>
                   <div className="rounded-2xl border border-gray-200 bg-white p-4">
                     <div className="flex gap-2">
-                      <div className="h-2 w-2 animate-bounce rounded-full bg-purple-500" style={{ animationDelay: "0ms" }} />
-                      <div className="h-2 w-2 animate-bounce rounded-full bg-purple-500" style={{ animationDelay: "150ms" }} />
-                      <div className="h-2 w-2 animate-bounce rounded-full bg-purple-500" style={{ animationDelay: "300ms" }} />
+                      <div className="h-2 w-2 animate-bounce rounded-full bg-blue-500" style={{ animationDelay: "0ms" }} />
+                      <div className="h-2 w-2 animate-bounce rounded-full bg-blue-500" style={{ animationDelay: "150ms" }} />
+                      <div className="h-2 w-2 animate-bounce rounded-full bg-blue-500" style={{ animationDelay: "300ms" }} />
                     </div>
                   </div>
                 </motion.div>
@@ -497,7 +579,7 @@ export default function AIAssistant() {
                 <Button
                   onClick={handleSend}
                   disabled={!input.trim() || isLoading}
-                  className="bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700"
+                  className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700"
                 >
                   <Send className="h-4 w-4" />
                 </Button>

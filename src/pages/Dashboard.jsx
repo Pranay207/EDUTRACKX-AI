@@ -1010,13 +1010,13 @@ export default function Dashboard() {
 
   if (!isAdmin && scopedEnrollments.length === 0 && scopedSubjects.length === 0) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 p-6">
+      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 px-4 py-4 sm:px-6 sm:py-6">
         <div className="mx-auto max-w-5xl">
           <Card className="border-slate-200 bg-white/85 p-12 text-center shadow-sm">
             <CardContent className="space-y-4">
               <GraduationCap className="mx-auto h-16 w-16 text-slate-400" />
               <div>
-                <h1 className="text-3xl font-bold text-slate-900">Welcome to EduTrackX</h1>
+                <h1 className="text-3xl font-bold text-blue-700">Welcome to EduTrackX</h1>
                 <p className="mt-2 text-slate-600">
                   Your student account is ready, but you are not enrolled in any classes yet.
                 </p>
@@ -1034,20 +1034,20 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 p-6">
+    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 px-4 py-4 sm:px-6 sm:py-6">
       <div className="mx-auto max-w-7xl">
         {unlockedAchievement ? (
           <AchievementUnlock achievement={unlockedAchievement} onClose={() => setUnlockedAchievement(null)} />
         ) : null}
 
-        <div className="mb-8">
-          <h1 className="mb-2 bg-gradient-to-r from-purple-600 to-blue-600 bg-clip-text text-4xl font-bold text-transparent">
-            EduTrackX Dashboard
+        <div className="mb-6 sm:mb-8">
+          <h1 className="mb-2 text-3xl font-bold text-blue-700 sm:text-4xl">
+            Dashboard
           </h1>
-          <p className="text-gray-600">Welcome back! Here's your academic overview</p>
+          <p className="max-w-2xl text-sm leading-6 text-gray-600 sm:text-base">Welcome back! Here's your academic overview</p>
           {analyzing ? (
-            <div className="mt-2 flex items-center gap-2 text-sm text-purple-600">
-              <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-purple-600" />
+            <div className="mt-2 flex items-center gap-2 text-sm text-blue-600">
+              <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-blue-600" />
               <span>Analyzing your performance...</span>
             </div>
           ) : null}
@@ -1078,7 +1078,7 @@ export default function Dashboard() {
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                   <Button asChild>
                     <Link
                       to={buildVirtualClassroomUrl(primaryLiveClassAlert.liveClass)}
@@ -1130,7 +1130,7 @@ export default function Dashboard() {
           </div>
         ) : null}
 
-        <div className="mb-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+        <div className="mb-8 grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-4">
           <StatsCard
             title="Current GPA"
             value={calculateGPA()}
@@ -1162,8 +1162,8 @@ export default function Dashboard() {
         </div>
 
         {unreadRiskAlerts > 0 ? (
-          <div className="mb-6 flex items-center justify-between rounded-lg border-2 border-red-300 bg-red-100 p-4">
-            <div className="flex items-center gap-3">
+          <div className="mb-6 flex flex-col gap-4 rounded-lg border-2 border-red-300 bg-red-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3 sm:items-center">
               <AlertCircle className="h-6 w-6 text-red-600" />
               <div>
                 <p className="font-bold text-red-900">
@@ -1181,7 +1181,7 @@ export default function Dashboard() {
           </div>
         ) : null}
 
-        <div className="mb-8 grid gap-6 lg:grid-cols-3">
+        <div className="mb-8 grid gap-4 sm:gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <PerformanceChart data={getPerformanceChartData()} title="Recent Performance Trend" type="area" />
           </div>
@@ -1190,11 +1190,11 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="mb-8">
+        <div className="mb-6 sm:mb-8">
           <PredictiveFailurePanel profiles={subjectRiskProfiles} />
         </div>
 
-        <div className="mb-8">
+        <div className="mb-6 sm:mb-8">
           <PeerBenchmark
             currentEmail={studentEmail}
             subjects={scopedSubjects}
@@ -1204,9 +1204,9 @@ export default function Dashboard() {
           />
         </div>
 
-        <div className="mb-8">
-          <h2 className="mb-4 text-2xl font-bold">Subject Performance</h2>
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mb-6 sm:mb-8">
+          <h2 className="mb-4 text-xl font-bold sm:text-2xl">Subject Performance</h2>
+          <div className="grid gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
             {scopedSubjects.map((subject) => (
               <SubjectPerformanceCard
                 key={subject.id}
@@ -1227,3 +1227,7 @@ export default function Dashboard() {
     </div>
   );
 }
+
+
+
+

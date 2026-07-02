@@ -63,7 +63,7 @@ export default function StudyPlanner() {
       {/* Header */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">Study Planner</h1>
+          <h1 className="text-3xl font-bold text-blue-700">Study Planner</h1>
           <p className="text-slate-600 mt-1">Plan your study sessions and track productivity</p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -157,3 +157,4 @@ export default function StudyPlanner() {
     </div>
   );
 }
+

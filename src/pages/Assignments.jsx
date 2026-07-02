@@ -167,7 +167,9 @@ export default function Assignments() {
       : visibleAssignments.filter(a => a.status === "completed" || a.status === "submitted").length,
   };
 
-  const selectedSubject = subjects.find(
+  const visibleSubjects = isStudentView ? subjects.filter((subject) => enrolledSubjectIds.has(String(subject.id))) : subjects;
+
+  const selectedSubject = visibleSubjects.find(
     (subject) => String(subject.id) === String(selectedAssignment?.subject_id)
   );
   const selectedSubmission = selectedAssignment ? submissionMap.get(String(selectedAssignment.id)) || null : null;
@@ -177,7 +179,7 @@ export default function Assignments() {
       {/* Header */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">
+          <h1 className="text-3xl font-bold text-blue-700">
             {isStudentView ? "My Assignments" : "Assignments & Tasks"}
           </h1>
           <p className="text-slate-600 mt-1">
@@ -220,7 +222,7 @@ export default function Assignments() {
       {showForm && (
         <AssignmentForm
           assignment={editingAssignment}
-          subjects={subjects}
+          subjects={visibleSubjects}
           onClose={() => {
             setShowForm(false);
             setEditingAssignment(null);
@@ -266,7 +268,7 @@ export default function Assignments() {
               <AssignmentCard
                 key={assignment.id}
                 assignment={assignment}
-                subjects={subjects}
+                subjects={visibleSubjects}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
                 onStatusChange={handleStatusChange}
@@ -304,8 +306,11 @@ export default function Assignments() {
           )}
         </>
       ) : (
-        <AssignmentCalendar assignments={visibleAssignments} subjects={subjects} />
+        <AssignmentCalendar assignments={visibleAssignments} subjects={visibleSubjects} />
       )}
     </div>
   );
 }
+
+
+

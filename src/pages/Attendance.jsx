@@ -147,6 +147,8 @@ export default function Attendance() {
     [allAttendanceCheckins, normalizedRollNumber, normalizedStudentEmail, normalizedStudentId]
   );
 
+  const visibleSubjects = subjects.filter((subject) => studentSubjectIds.has(String(subject.id || subject.subjectId || "")));
+
   const studentAttendance = attendance.filter((record) => {
     const recordEmail = normalizeStudentIdentity(record.student_email || record.created_by);
     const recordId = String(record.student_id || record.created_by_id || "");
@@ -238,7 +240,7 @@ export default function Attendance() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">Attendance Tracking</h1>
+          <h1 className="text-3xl font-bold text-blue-700">Attendance Tracking</h1>
           <p className="mt-1 text-slate-600">View-only attendance records for your classes.</p>
         </div>
 
@@ -257,7 +259,7 @@ export default function Attendance() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-slate-900">Attendance Tracking</h1>
+        <h1 className="text-3xl font-bold text-blue-700">Attendance Tracking</h1>
         <p className="mt-1 text-slate-600">View-only attendance records for your classes.</p>
       </div>
 
@@ -339,12 +341,12 @@ export default function Attendance() {
 
       {studentAttendance.length > 0 ? (
         <>
-          <AttendanceStats attendance={studentAttendance} subjects={subjects} />
-          <AttendanceCalendar attendance={studentAttendance} subjects={subjects} readOnly />
+          <AttendanceStats attendance={studentAttendance} subjects={visibleSubjects} />
+          <AttendanceCalendar attendance={studentAttendance} subjects={visibleSubjects} readOnly />
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <AttendanceChart attendance={studentAttendance} subjects={subjects} />
-            <AttendanceHistory attendance={studentAttendance} subjects={subjects} readOnly />
+            <AttendanceChart attendance={studentAttendance} subjects={visibleSubjects} />
+            <AttendanceHistory attendance={studentAttendance} subjects={visibleSubjects} readOnly />
           </div>
         </>
       ) : (
@@ -360,3 +362,6 @@ export default function Attendance() {
     </div>
   );
 }
+
+
+

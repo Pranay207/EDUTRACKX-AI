@@ -121,19 +121,19 @@ export default function LiveSessions() {
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Scheduled</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{stats.scheduled}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{stats.scheduled}</p>
           </CardContent>
         </Card>
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Live Now</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{stats.live}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{stats.live}</p>
           </CardContent>
         </Card>
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Completed</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{stats.completed}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{stats.completed}</p>
           </CardContent>
         </Card>
       </div>
@@ -276,3 +276,4 @@ export default function LiveSessions() {
     </div>
   );
 }
+

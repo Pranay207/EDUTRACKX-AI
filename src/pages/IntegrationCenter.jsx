@@ -892,25 +892,25 @@ export default function IntegrationCenter() {
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Scoped Classes</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{classSections.length}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{classSections.length}</p>
           </CardContent>
         </Card>
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Reachable Students</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{scopedEnrollments.length}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{scopedEnrollments.length}</p>
           </CardContent>
         </Card>
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Recent Campaigns</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{recentCampaigns.length}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{recentCampaigns.length}</p>
           </CardContent>
         </Card>
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Live Integrations</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">
+            <p className="mt-1 text-3xl font-bold text-blue-700">
               {integrationCards.filter((item) => item.status === "active").length}
             </p>
           </CardContent>
@@ -918,7 +918,7 @@ export default function IntegrationCenter() {
         <Card className="bg-white/80 backdrop-blur-sm">
           <CardContent className="p-6">
             <p className="text-sm text-slate-500">Announcements</p>
-            <p className="mt-1 text-3xl font-bold text-slate-900">{recentAnnouncements.length}</p>
+            <p className="mt-1 text-3xl font-bold text-blue-700">{recentAnnouncements.length}</p>
           </CardContent>
         </Card>
       </div>
@@ -1223,14 +1223,14 @@ export default function IntegrationCenter() {
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="text-sm text-slate-500">Live class reminders</p>
-                <p className="mt-1 text-3xl font-bold text-slate-900">{liveClassAutomationTargets.reminderTargets.length}</p>
+                <p className="mt-1 text-3xl font-bold text-blue-700">{liveClassAutomationTargets.reminderTargets.length}</p>
                 <p className="mt-1 text-xs text-slate-500">
                   {liveClassAutomationTargets.endedClasses.length} class{liveClassAutomationTargets.endedClasses.length === 1 ? "" : "es"} ready to finalize
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="text-sm text-slate-500">Assignment reminders</p>
-                <p className="mt-1 text-3xl font-bold text-slate-900">{assignmentAutomationTargets.length}</p>
+                <p className="mt-1 text-3xl font-bold text-blue-700">{assignmentAutomationTargets.length}</p>
                 <p className="mt-1 text-xs text-slate-500">
                   {dueSoonAssignments.length} assignment{dueSoonAssignments.length === 1 ? "" : "s"} due soon, {examAssignments.length} exam reminder
                   {examAssignments.length === 1 ? "" : "s"} queued
@@ -1239,7 +1239,7 @@ export default function IntegrationCenter() {
               {role === "admin" ? (
                 <div className="rounded-xl border border-slate-200 p-4">
                   <p className="text-sm text-slate-500">Fee reminders</p>
-                  <p className="mt-1 text-3xl font-bold text-slate-900">{feeAutomationTargets.length}</p>
+                  <p className="mt-1 text-3xl font-bold text-blue-700">{feeAutomationTargets.length}</p>
                   <p className="mt-1 text-xs text-slate-500">Invoices ready for parent notices</p>
                 </div>
               ) : (
@@ -1462,3 +1462,4 @@ export default function IntegrationCenter() {
     </div>
   );
 }
+
