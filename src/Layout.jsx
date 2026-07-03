@@ -246,7 +246,7 @@ export default function Layout({ children, currentPageName }) {
       </div>
 
       <aside
-        className={`fixed left-0 top-0 z-40 flex h-full w-[18.5rem] flex-col border-r border-slate-200/80 bg-white/92 backdrop-blur-xl transition-transform duration-300 ${
+        className={`fixed left-0 top-0 z-[45] flex h-full w-[18.5rem] flex-col border-r border-slate-200/80 bg-white/92 backdrop-blur-xl transition-transform duration-300 lg:z-40 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         } lg:translate-x-0`}
       >
@@ -343,9 +343,9 @@ export default function Layout({ children, currentPageName }) {
             ) : null}          </div>
         </nav>
 
-        <div className="shrink-0 border-t border-slate-200/80 p-4">
+        <div className="shrink-0 border-t border-slate-200/80 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {user ? (
-            <div className="mb-3 flex items-center gap-3 rounded-3xl border border-slate-200 bg-slate-50/80 p-3">
+            <div className="mb-3 flex items-center gap-3 rounded-3xl border border-slate-200 bg-slate-50/80 p-3 shadow-sm">
               <Avatar className="h-10 w-10 bg-gradient-to-br from-blue-600 to-indigo-600">
                 <AvatarFallback className="bg-gradient-to-br from-blue-600 to-indigo-600 font-semibold text-white">
                   {user.full_name?.charAt(0) || "U"}
@@ -359,7 +359,7 @@ export default function Layout({ children, currentPageName }) {
           ) : null}
           <Button
             variant="outline"
-            className="w-full justify-start rounded-2xl border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+            className="min-h-12 w-full justify-center rounded-2xl border-red-200 bg-white text-red-600 shadow-sm hover:bg-red-50 hover:text-red-700"
             onClick={() => logout()}
           >
             <LogOut className="mr-2 h-4 w-4" />
@@ -443,6 +443,7 @@ export default function Layout({ children, currentPageName }) {
     </div>
   );
 }
+
 
 
 
