@@ -70,7 +70,7 @@ export default function Home() {
                   <GraduationCap className="h-6 w-6" />
                 </div>
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-slate-400">Edutrackx</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-slate-400">Edutrackx AI</p>
                   <h1 className="text-lg font-bold text-slate-900 sm:text-xl">Portal Selection</h1>
                 </div>
               </Link>
@@ -129,3 +129,4 @@ export default function Home() {
     </div>
   );
 }
+

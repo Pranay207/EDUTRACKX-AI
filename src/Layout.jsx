@@ -316,7 +316,7 @@ export default function Layout({ children, currentPageName }) {
               <GraduationCap className="h-6 w-6 text-white" />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-slate-900">EduTrackX</p>
+              <p className="truncate text-sm font-semibold text-slate-900">EduTrackX AI</p>
               <p className="truncate text-xs text-slate-500 capitalize">{role} workspace</p>
             </div>
           </div>
@@ -521,3 +521,4 @@ export default function Layout({ children, currentPageName }) {
     </div>
   );
 }
+
