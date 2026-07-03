@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
-  ArrowUpRight,
   BellRing,
   BookOpen,
   Brain,
@@ -18,7 +17,6 @@ import {
   Menu,
   MessageSquareShare,
   School,
-  Search,
   ShieldCheck,
   Settings2,
   Timer,
@@ -40,21 +38,21 @@ import PwaControls from "@/components/pwa/PwaControls";
 const studentNavItems = [
   { title: "Dashboard", url: createPageUrl("Dashboard"), icon: LayoutDashboard },
   { title: "Subjects & Marks", url: createPageUrl("Subjects"), icon: BookOpen },
-  { title: "Enrollments", url: createPageUrl("Enrollments"), icon: GraduationCap },
-  { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
-  { title: "Gradebook", url: createPageUrl("Gradebook"), icon: Trophy },
-  { title: "Progress Reports", url: createPageUrl("ProgressReports"), icon: FileText },
-  { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
-  { title: "AI Auto-Grader", url: createPageUrl("AIGrader"), icon: Brain },
-  { title: "Achievements", url: createPageUrl("Achievements"), icon: Medal },
   { title: "Assignments", url: createPageUrl("Assignments"), icon: ClipboardList },
   { title: "Attendance", url: createPageUrl("Attendance"), icon: Calendar },
-  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
-  { title: "Live Classes", url: createPageUrl("LiveClasses"), icon: Video },
-  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
+  { title: "Gradebook", url: createPageUrl("Gradebook"), icon: Trophy },
+  { title: "Progress Reports", url: createPageUrl("ProgressReports"), icon: FileText },
+  { title: "Enrollments", url: createPageUrl("Enrollments"), icon: GraduationCap },
   { title: "Study Planner", url: createPageUrl("StudyPlanner"), icon: Timer },
   { title: "Study Materials", url: createPageUrl("StudyMaterials"), icon: GraduationCap },
   { title: "AI Assistant", url: createPageUrl("AIAssistant"), icon: Brain },
+  { title: "AI Auto-Grader", url: createPageUrl("AIGrader"), icon: Brain },
+  { title: "Achievements", url: createPageUrl("Achievements"), icon: Medal },
+  { title: "Live Classes", url: createPageUrl("LiveClasses"), icon: Video },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
+  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
+  { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
+  { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
   { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
@@ -62,13 +60,13 @@ const studentNavItems = [
 const teacherNavItems = [
   { title: "Dashboard", url: createPageUrl("TeacherDashboard"), icon: LayoutDashboard },
   { title: "My Students", url: createPageUrl("TeacherStudents"), icon: Users },
-  { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
   { title: "Attendance", url: createPageUrl("TeacherAttendance"), icon: Calendar },
-  { title: "Schedule Class", url: createPageUrl("ScheduleClass"), icon: Video },
-  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
-  { title: "Live Sessions", url: createPageUrl("LiveSessions"), icon: Video },
-  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
+  { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
   { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
+  { title: "Schedule Class", url: createPageUrl("ScheduleClass"), icon: Video },
+  { title: "Live Sessions", url: createPageUrl("LiveSessions"), icon: Video },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
+  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Messages", url: createPageUrl("Messages"), icon: MessageSquareShare },
   { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Integrations", url: createPageUrl("IntegrationCenter"), icon: Settings2 },
@@ -78,14 +76,14 @@ const teacherNavItems = [
 const parentNavItems = [
   { title: "My Child", url: createPageUrl("ParentDashboard"), icon: School },
   { title: "Grades", url: createPageUrl("ParentGrades"), icon: Trophy },
-  { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
   { title: "Attendance", url: createPageUrl("ParentAttendance"), icon: Calendar },
-  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
-  { title: "Live Classes", url: createPageUrl("LiveClasses"), icon: Video },
-  { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
-  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Alerts", url: createPageUrl("ParentAlerts"), icon: BellRing },
   { title: "Messages", url: createPageUrl("Messages"), icon: MessageSquareShare },
+  { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
+  { title: "Live Classes", url: createPageUrl("LiveClasses"), icon: Video },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
+  { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
+  { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Profile", url: createPageUrl("Profile"), icon: User },
 ];
@@ -94,14 +92,14 @@ const adminNavItems = [
   { title: "Admin Dashboard", url: createPageUrl("Dashboard"), icon: LayoutDashboard },
   { title: "Teacher Overview", url: createPageUrl("TeacherDashboard"), icon: Users },
   { title: "Attendance Edit", url: createPageUrl("TeacherAttendance"), icon: Calendar },
+  { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
+  { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
   { title: "Schedule Class", url: createPageUrl("ScheduleClass"), icon: Video },
-  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
   { title: "Live Sessions", url: createPageUrl("LiveSessions"), icon: Video },
+  { title: "Virtual Classroom", url: createPageUrl("VirtualClassroom"), icon: Video },
   { title: "Timetable", url: createPageUrl("Timetable"), icon: Calendar },
   { title: "Fees", url: createPageUrl("Fees"), icon: CreditCard },
   { title: "Documents", url: createPageUrl("Documents"), icon: ShieldCheck },
-  { title: "Marks", url: createPageUrl("TeacherMarks"), icon: Trophy },
-  { title: "Assignments", url: createPageUrl("TeacherAssignments"), icon: ClipboardList },
   { title: "Messages", url: createPageUrl("Messages"), icon: MessageSquareShare },
   { title: "Notifications", url: createPageUrl("Notifications"), icon: BellRing },
   { title: "Integrations", url: createPageUrl("IntegrationCenter"), icon: Settings2 },
@@ -113,6 +111,78 @@ const mobileQuickAccessOrderByRole = {
   teacher: ["Dashboard", "My Students", "Assignments", "Attendance"],
   parent: ["My Child", "Grades", "Attendance", "Alerts"],
   admin: ["Admin Dashboard", "Teacher Overview", "Assignments", "Attendance Edit"],
+};
+
+const navSectionOrder = ["Core", "Learning", "Teaching", "Family", "Communication", "Operations", "Account"];
+
+const navSectionLookupByRole = {
+  student: {
+    Dashboard: "Core",
+    "Subjects & Marks": "Core",
+    Assignments: "Core",
+    Attendance: "Core",
+    Gradebook: "Learning",
+    "Progress Reports": "Learning",
+    Enrollments: "Learning",
+    "Study Planner": "Learning",
+    "Study Materials": "Learning",
+    "AI Assistant": "Learning",
+    "AI Auto-Grader": "Learning",
+    Achievements: "Learning",
+    "Live Classes": "Operations",
+    "Virtual Classroom": "Operations",
+    Timetable: "Operations",
+    Fees: "Operations",
+    Documents: "Operations",
+    Notifications: "Communication",
+    Profile: "Account",
+  },
+  teacher: {
+    Dashboard: "Core",
+    "My Students": "Core",
+    Attendance: "Teaching",
+    Marks: "Teaching",
+    Assignments: "Teaching",
+    "Schedule Class": "Teaching",
+    "Live Sessions": "Teaching",
+    "Virtual Classroom": "Teaching",
+    Timetable: "Teaching",
+    Messages: "Communication",
+    Notifications: "Communication",
+    Integrations: "Operations",
+    Profile: "Account",
+  },
+  parent: {
+    "My Child": "Core",
+    Grades: "Family",
+    Attendance: "Family",
+    Alerts: "Family",
+    Messages: "Communication",
+    Notifications: "Communication",
+    Documents: "Operations",
+    "Live Classes": "Operations",
+    "Virtual Classroom": "Operations",
+    Fees: "Operations",
+    Timetable: "Operations",
+    Profile: "Account",
+  },
+  admin: {
+    "Admin Dashboard": "Core",
+    "Teacher Overview": "Core",
+    "Attendance Edit": "Operations",
+    Marks: "Operations",
+    Assignments: "Operations",
+    "Schedule Class": "Operations",
+    "Live Sessions": "Operations",
+    "Virtual Classroom": "Operations",
+    Timetable: "Operations",
+    Fees: "Operations",
+    Documents: "Operations",
+    Messages: "Communication",
+    Notifications: "Communication",
+    Integrations: "Operations",
+    Profile: "Account",
+  },
 };
 
 const pageDescriptions = {
@@ -130,6 +200,27 @@ const pageDescriptions = {
 };
 
 const publicPages = new Set(["Welcome", "Home", "Login", "StudentLogin", "TeacherLogin", "ParentLogin", "AdminLogin"]);
+
+function getPageHeading(currentPageName) {
+  if (!currentPageName) return "Workspace";
+  return currentPageName.replace(/([A-Z])/g, " $1").trim();
+}
+
+function buildGroupedNavItems(navItems, role) {
+  const lookup = navSectionLookupByRole[role] || {};
+  const grouped = navItems.reduce((accumulator, item) => {
+    const section = lookup[item.title] || "More";
+    if (!accumulator.has(section)) {
+      accumulator.set(section, []);
+    }
+    accumulator.get(section).push(item);
+    return accumulator;
+  }, new Map());
+
+  return [...navSectionOrder, "More"]
+    .filter((section) => grouped.has(section))
+    .map((section) => ({ section, items: grouped.get(section) }));
+}
 
 export default function Layout({ children, currentPageName }) {
   const location = useLocation();
@@ -175,10 +266,11 @@ export default function Layout({ children, currentPageName }) {
 
     return quickAccessOrder.map((title) => navLookup.get(title)).filter(Boolean).slice(0, 4);
   }, [navItems, role]);
+
+  const groupedNavItems = useMemo(() => buildGroupedNavItems(navItems, role), [navItems, role]);
   const mobileNavCount = quickActions.length + 1;
   const currentPageDescription = pageDescriptions[currentPageName] || pageDescriptions.default;
-  const primaryNavItems = navItems.slice(0, Math.min(6, navItems.length));
-  const moreNavItems = navItems.slice(Math.min(6, navItems.length));
+  const pageHeading = getPageHeading(currentPageName);
 
   useEffect(() => {
     const container = navScrollRef.current;
@@ -225,7 +317,7 @@ export default function Layout({ children, currentPageName }) {
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-slate-900">EduTrackX</p>
-              <p className="truncate text-xs text-slate-500 capitalize">{role} portal</p>
+              <p className="truncate text-xs text-slate-500 capitalize">{role} workspace</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -259,7 +351,7 @@ export default function Layout({ children, currentPageName }) {
               <h1 className="bg-gradient-to-r from-blue-700 via-indigo-600 to-cyan-500 bg-clip-text text-xl font-bold text-transparent">
                 EduTrackX
               </h1>
-              <p className="text-xs capitalize text-slate-500">{role} portal</p>
+              <p className="text-xs capitalize text-slate-500">{role} workspace</p>
             </div>
           </div>
 
@@ -284,39 +376,11 @@ export default function Layout({ children, currentPageName }) {
 
         <nav ref={navScrollRef} className="edutrackx-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth p-4">
           <div className="space-y-6">
-            <div>
-              <p className="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Main</p>
-              <div className="mt-2 space-y-1">
-                {primaryNavItems.map((item) => {
-                  const isActive = location.pathname === item.url;
-                  return (
-                    <Link
-                      key={item.title}
-                      to={item.url}
-                      onClick={() => setMobileMenuOpen(false)}
-                      data-nav-active={isActive ? "true" : "false"}
-                      className={`flex items-center gap-3 rounded-2xl px-4 py-3 transition-all duration-200 ${
-                        isActive
-                          ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 text-white shadow-lg shadow-blue-500/25"
-                          : "text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <item.icon className="h-[1.15rem] w-[1.15rem]" />
-                      <span className="font-medium">{item.title}</span>
-                      {item.title === "Notifications" && unreadCount > 0 ? (
-                        <Badge className={`ml-auto ${isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-700"}`}>{unreadCount}</Badge>
-                      ) : null}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-
-            {moreNavItems.length > 0 ? (
-              <div>
-                <p className="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">More</p>
+            {groupedNavItems.map((group) => (
+              <div key={group.section}>
+                <p className="px-3 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">{group.section}</p>
                 <div className="mt-2 space-y-1">
-                  {moreNavItems.map((item) => {
+                  {group.items.map((item) => {
                     const isActive = location.pathname === item.url;
                     return (
                       <Link
@@ -340,7 +404,8 @@ export default function Layout({ children, currentPageName }) {
                   })}
                 </div>
               </div>
-            ) : null}          </div>
+            ))}
+          </div>
         </nav>
 
         <div className="shrink-0 border-t border-slate-200/80 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -370,24 +435,37 @@ export default function Layout({ children, currentPageName }) {
 
       <main className="min-h-screen pb-28 pt-24 lg:ml-[18.5rem] lg:pb-8 lg:pt-0">
         <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-          <div className="mb-5 hidden items-center justify-end gap-3 lg:flex">
-            {unreadCount > 0 ? (
-              <Link
-                to={createPageUrl("Notifications")}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-700"
+          <div className="mb-5 hidden items-center justify-between gap-4 lg:flex">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">{role} workspace</p>
+              <h2 className="mt-1 text-2xl font-bold text-slate-900">{pageHeading}</h2>
+              <p className="mt-1 max-w-2xl text-sm text-slate-600">{currentPageDescription}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              {unreadCount > 0 ? (
+                <Link
+                  to={createPageUrl("Notifications")}
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-700"
+                >
+                  <BellRing className="h-4 w-4" />
+                  {unreadCount} unread
+                </Link>
+              ) : null}
+              <Button
+                variant="outline"
+                className="rounded-full border-red-200 bg-white text-red-600 shadow-sm hover:bg-red-50 hover:text-red-700"
+                onClick={() => logout()}
               >
-                <BellRing className="h-4 w-4" />
-                {unreadCount} unread
-              </Link>
-            ) : null}
-            <Button
-              variant="outline"
-              className="rounded-full border-red-200 bg-white text-red-600 shadow-sm hover:bg-red-50 hover:text-red-700"
-              onClick={() => logout()}
-            >
-              <LogOut className="mr-2 h-4 w-4" />
-              Logout
-            </Button>
+                <LogOut className="mr-2 h-4 w-4" />
+                Logout
+              </Button>
+            </div>
+          </div>
+
+          <div className="mb-5 rounded-[1.75rem] border border-slate-200/70 bg-white/80 p-4 shadow-sm backdrop-blur-sm lg:hidden">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">{role} workspace</p>
+            <h2 className="mt-1 text-xl font-bold text-slate-900">{pageHeading}</h2>
+            <p className="mt-1 text-sm text-slate-600">{currentPageDescription}</p>
           </div>
 
           <div className="rounded-[2rem]">{children}</div>
@@ -443,14 +521,3 @@ export default function Layout({ children, currentPageName }) {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-

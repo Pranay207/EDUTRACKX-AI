@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, KeyRound, Sparkles, UserPlus } from "lucide-react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, KeyRound, UserPlus } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { getDefaultPageForRole } from "@/lib/roleAccess";
 import { createPageUrl } from "@/utils";
@@ -14,11 +14,12 @@ const ROLE_OPTIONS = [
   { value: "student", label: "Student", accent: "from-blue-500 to-indigo-600", description: "Grades, study planner, AI help" },
   { value: "teacher", label: "Teacher", accent: "from-emerald-500 to-teal-600", description: "Class insights and attendance" },
   { value: "parent", label: "Parent", accent: "from-fuchsia-500 to-pink-600", description: "Child grades and alerts" },
-  { value: "admin", label: "Admin", accent: "from-purple-500 to-violet-600", description: "Institution overview and reports" },
+  { value: "admin", label: "Admin", accent: "from-violet-500 to-indigo-600", description: "Institution overview and reports" },
 ];
 
 export default function Login({ forcedRole = "" }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { signIn, signInWithGoogle, signUp, appPublicSettings } = useAuth();
   const [mode, setMode] = useState("signin");
@@ -37,6 +38,9 @@ export default function Login({ forcedRole = "" }) {
 
   const redirectTo = useMemo(() => searchParams.get("redirect") || "", [searchParams]);
   const selectedRole = ROLE_OPTIONS.find((option) => option.value === role) ?? ROLE_OPTIONS[0];
+  const fallbackBackPath = isRoleLocked ? createPageUrl("Home") : createPageUrl("Welcome");
+  const requestedBackPath = typeof location.state?.from === "string" ? location.state.from : "";
+  const backPath = requestedBackPath || fallbackBackPath;
 
   useEffect(() => {
     if (forcedRole) {
@@ -49,6 +53,17 @@ export default function Login({ forcedRole = "" }) {
   };
 
   const isStudentPortal = role === "student";
+
+  const handleBack = () => {
+    const canGoBack = typeof window !== "undefined" && window.history.length > 1 && window.history.state?.idx > 0;
+
+    if (canGoBack) {
+      navigate(-1);
+      return;
+    }
+
+    navigate(backPath, { replace: true });
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -125,71 +140,28 @@ export default function Login({ forcedRole = "" }) {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#07111f]">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(59,130,246,0.18),_transparent_32%),radial-gradient(circle_at_bottom_right,_rgba(168,85,247,0.18),_transparent_30%)]" />
+    <div className="relative min-h-screen overflow-hidden bg-[linear-gradient(180deg,#f8fbff_0%,#f2f7ff_48%,#ebf3ff_100%)]">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(59,130,246,0.18),_transparent_32%),radial-gradient(circle_at_bottom_right,_rgba(14,165,233,0.12),_transparent_30%)]" />
 
-      <div className="relative mx-auto grid min-h-screen max-w-7xl gap-10 px-4 py-8 lg:grid-cols-[1.05fr_0.95fr] lg:px-8">
-        <section className="flex flex-col justify-between rounded-[2rem] border border-white/10 bg-white/5 p-8 text-white backdrop-blur-xl lg:p-10">
-          <div>
-            {isRoleLocked ? (
-              <Link
-                to={createPageUrl("Home")}
-                className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/70 transition hover:bg-white/10 hover:text-white"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Back to portals
-              </Link>
-            ) : null}
+      <div className="relative mx-auto flex min-h-screen max-w-7xl items-center justify-center px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+        <section className="w-full max-w-3xl">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={handleBack}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-sm text-slate-600 shadow-sm transition hover:border-blue-200 hover:text-blue-700"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {isRoleLocked ? "Back to portals" : "Back"}
+            </button>
 
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-1.5">
-              <Sparkles className="h-4 w-4 text-yellow-400" />
-              <span className="text-sm text-white/70">Secure academic workspace</span>
-            </div>
-
-            <h1 className="max-w-xl text-4xl font-black tracking-tight text-white md:text-6xl">
-              Sign in to keep your profile and study data in sync.
-            </h1>
-
-            <p className="mt-5 max-w-xl text-base leading-7 text-white/60">
-              {isRoleLocked
-                ? `This is the dedicated ${selectedRole.label.toLowerCase()} portal. Enter the ${selectedRole.label.toLowerCase()} account credentials here to continue.`
-                : "This is now a clean single login flow. You can sign in or create fresh student, teacher, parent, or admin accounts here without going through the old portal chooser first."}
-            </p>
+            <div className={`hidden h-2 w-24 rounded-full bg-gradient-to-r sm:block ${selectedRole.accent}`} />
           </div>
 
-          {isRoleLocked ? (
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
-              <div className={`mb-3 h-2 w-16 rounded-full bg-gradient-to-r ${selectedRole.accent}`} />
-              <p className="font-semibold text-white">{selectedRole.label} Portal</p>
-              <p className="mt-1 text-sm text-white/50">{selectedRole.description}</p>
-            </div>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-3">
-              {ROLE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setRole(option.value)}
-                  className={`rounded-2xl border p-5 text-left transition ${
-                    role === option.value
-                      ? "border-white/30 bg-white/12 shadow-lg"
-                      : "border-white/10 bg-white/5 hover:bg-white/8"
-                  }`}
-                >
-                  <div className={`mb-3 h-2 w-16 rounded-full bg-gradient-to-r ${option.accent}`} />
-                  <p className="font-semibold text-white">{option.label}</p>
-                  <p className="mt-1 text-sm text-white/50">{option.description}</p>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="flex items-center justify-center">
-          <Card className="w-full max-w-xl overflow-hidden rounded-[2rem] border-white/10 bg-slate-950/75 text-white shadow-2xl shadow-blue-950/30">
+          <Card className="mx-auto w-full max-w-xl overflow-hidden rounded-[1.75rem] border-slate-200 bg-white/95 text-slate-900 shadow-xl shadow-slate-200/60 sm:rounded-[2rem] lg:shadow-2xl">
             <CardContent className="p-0">
-              <div className="border-b border-white/10 p-3">
-                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white/5 p-1">
+              <div className="border-b border-slate-200 p-3">
+                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -197,8 +169,8 @@ export default function Login({ forcedRole = "" }) {
                       setErrorMessage("");
                       setInfoMessage("");
                     }}
-                    className={`rounded-xl px-4 py-3 text-sm font-semibold transition ${
-                      mode === "signin" ? "bg-white text-slate-950 shadow" : "text-white/60 hover:text-white"
+                    className={`rounded-xl px-3 py-3 text-sm font-semibold transition sm:px-4 ${
+                      mode === "signin" ? "bg-white text-slate-900 shadow" : "text-slate-500 hover:text-slate-900"
                     }`}
                   >
                     Sign In
@@ -210,46 +182,70 @@ export default function Login({ forcedRole = "" }) {
                       setErrorMessage("");
                       setInfoMessage("");
                     }}
-                    className={`rounded-xl px-4 py-3 text-sm font-semibold transition ${
-                      mode === "signup" ? "bg-white text-slate-950 shadow" : "text-white/60 hover:text-white"
+                    className={`rounded-xl px-3 py-3 text-sm font-semibold transition sm:px-4 ${
+                      mode === "signup" ? "bg-white text-slate-900 shadow" : "text-slate-500 hover:text-slate-900"
                     }`}
                   >
                     Create Account
                   </button>
                 </div>
-                </div>
+              </div>
 
-              <div className="space-y-6 p-8">
+              <div className="space-y-5 p-5 sm:space-y-6 sm:p-8">
                 <div>
-                  <p className="text-sm font-medium uppercase tracking-[0.2em] text-white/35">{selectedRole.label}</p>
-                  <h2 className="mt-2 text-3xl font-bold">
+                  <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-400 sm:text-sm">{selectedRole.label} portal</p>
+                  <h2 className="mt-2 text-2xl font-bold text-slate-900 sm:text-3xl">
                     {mode === "signin" ? "Welcome back" : "Create your account"}
                   </h2>
-                  <p className="mt-2 text-sm text-white/55">
+                  <p className="mt-2 text-sm leading-6 text-slate-600">
                     {mode === "signin"
                       ? isStudentPortal
-                        ? "Use your student email or roll number together with your password to open the app."
-                        : `Use your ${selectedRole.label.toLowerCase()} email and password to open the app.`
+                        ? "Use your student email or roll number together with your password to open the workspace."
+                        : `Use your ${selectedRole.label.toLowerCase()} email and password to open the workspace.`
                       : "Your name and email will appear in the profile page after sign up."}
                   </p>
                 </div>
 
+                {!isRoleLocked ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Select portal</p>
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      {ROLE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => setRole(option.value)}
+                          className={`rounded-2xl border px-4 py-3 text-left transition ${
+                            role === option.value
+                              ? "border-slate-900 bg-white shadow-sm"
+                              : "border-slate-200 bg-white/80 hover:border-slate-300 hover:bg-white"
+                          }`}
+                        >
+                          <div className={`mb-2 h-1.5 w-12 rounded-full bg-gradient-to-r ${option.accent}`} />
+                          <p className="font-semibold text-slate-900">{option.label}</p>
+                          <p className="mt-1 text-xs leading-5 text-slate-500">{option.description}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
                 {errorMessage ? (
-                  <Alert variant="destructive" className="border-red-500/30 bg-red-500/10 text-red-100">
+                  <Alert variant="destructive" className="border-red-200 bg-red-50 text-red-700">
                     <AlertDescription>{errorMessage}</AlertDescription>
                   </Alert>
                 ) : null}
 
                 {infoMessage ? (
-                  <Alert className="border-emerald-500/30 bg-emerald-500/10 text-emerald-100">
+                  <Alert className="border-emerald-200 bg-emerald-50 text-emerald-700">
                     <AlertDescription>{infoMessage}</AlertDescription>
                   </Alert>
                 ) : null}
 
-                <form className="space-y-5" onSubmit={handleSubmit}>
+                <form className="space-y-4 sm:space-y-5" onSubmit={handleSubmit}>
                   {mode === "signup" ? (
                     <div className="space-y-2">
-                      <Label htmlFor="fullName" className="text-white/80">
+                      <Label htmlFor="fullName" className="text-slate-700">
                         Full Name
                       </Label>
                       <Input
@@ -257,13 +253,13 @@ export default function Login({ forcedRole = "" }) {
                         value={form.fullName}
                         onChange={updateField("fullName")}
                         placeholder="Enter your full name"
-                        className="h-11 border-white/10 bg-white/5 text-white placeholder:text-white/35"
+                        className="h-11 border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
                       />
                     </div>
                   ) : null}
 
                   <div className="space-y-2">
-                    <Label htmlFor="email" className="text-white/80">
+                    <Label htmlFor="email" className="text-slate-700">
                       {mode === "signin" && isStudentPortal ? "Email or Roll Number" : "Email"}
                     </Label>
                     <Input
@@ -276,27 +272,34 @@ export default function Login({ forcedRole = "" }) {
                           ? "Enter email or roll number"
                           : "name@school.edu"
                       }
-                      className="h-11 border-white/10 bg-white/5 text-white placeholder:text-white/35"
+                      className="h-11 border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="password" className="text-white/80">
-                      Password
-                    </Label>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="password" className="text-slate-700">
+                        Password
+                      </Label>
+                      {mode === "signin" ? (
+                        <button type="button" className="text-sm font-medium text-slate-500 transition hover:text-blue-700">
+                          Forgot Password?
+                        </button>
+                      ) : null}
+                    </div>
                     <Input
                       id="password"
                       type="password"
                       value={form.password}
                       onChange={updateField("password")}
                       placeholder="Minimum 6 characters"
-                      className="h-11 border-white/10 bg-white/5 text-white placeholder:text-white/35"
+                      className="h-11 border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
                     />
                   </div>
 
                   {mode === "signup" ? (
                     <div className="space-y-2">
-                      <Label htmlFor="confirmPassword" className="text-white/80">
+                      <Label htmlFor="confirmPassword" className="text-slate-700">
                         Confirm Password
                       </Label>
                       <Input
@@ -305,7 +308,7 @@ export default function Login({ forcedRole = "" }) {
                         value={form.confirmPassword}
                         onChange={updateField("confirmPassword")}
                         placeholder="Re-enter your password"
-                        className="h-11 border-white/10 bg-white/5 text-white placeholder:text-white/35"
+                        className="h-11 border-slate-200 bg-white text-slate-900 placeholder:text-slate-400"
                       />
                     </div>
                   ) : null}
@@ -322,21 +325,21 @@ export default function Login({ forcedRole = "" }) {
 
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
-                    <div className="h-px flex-1 bg-white/10" />
-                    <span className="text-xs uppercase tracking-[0.2em] text-white/35">or continue with</span>
-                    <div className="h-px flex-1 bg-white/10" />
+                    <div className="h-px flex-1 bg-slate-200" />
+                    <span className="text-xs uppercase tracking-[0.2em] text-slate-400">or continue with</span>
+                    <div className="h-px flex-1 bg-slate-200" />
                   </div>
                   <Button
                     type="button"
                     variant="outline"
                     disabled={loading}
                     onClick={handleGoogleSignIn}
-                    className="h-12 w-full rounded-2xl border-white/10 bg-white/5 text-white hover:bg-white/10 hover:text-white"
+                    className="h-12 w-full rounded-2xl border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
                   >
                     {googleOAuthEnabled ? "Continue with Google" : "Google Sign-In Setup Required"}
                   </Button>
                   {!googleOAuthEnabled ? (
-                    <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-100">
+                    <Alert className="border-amber-200 bg-amber-50 text-amber-700">
                       <AlertDescription>
                         Enable Google in Supabase and set `VITE_ENABLE_GOOGLE_AUTH=true` after the provider is ready. This prevents the raw
                         `provider is not enabled` page from opening.
@@ -345,7 +348,7 @@ export default function Login({ forcedRole = "" }) {
                   ) : null}
                 </div>
 
-                <p className="text-center text-sm text-white/45">
+                <p className="text-center text-sm text-slate-500">
                   {mode === "signin" ? "Need an account?" : "Already have an account?"}{" "}
                   <button
                     type="button"
@@ -354,7 +357,7 @@ export default function Login({ forcedRole = "" }) {
                       setErrorMessage("");
                       setInfoMessage("");
                     }}
-                    className="font-semibold text-white hover:text-blue-300"
+                    className="font-semibold text-blue-700 hover:text-cyan-600"
                   >
                     {mode === "signin" ? "Create one" : "Sign in"}
                   </button>
