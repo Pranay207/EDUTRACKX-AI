@@ -215,7 +215,7 @@ export default function Welcome() {
         <header className="sticky top-0 z-20 -mx-4 border-b border-slate-200/70 bg-white/85 px-4 backdrop-blur-xl sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
           <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4">
             <Link to={createPageUrl("Welcome")} className="text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">
-              EduTrackX
+              EduTrackX AI
             </Link>
 
             <nav className="hidden items-center gap-8 md:flex">
@@ -408,6 +408,7 @@ export default function Welcome() {
     </div>
   );
 }
+
 
 
 

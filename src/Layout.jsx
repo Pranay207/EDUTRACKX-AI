@@ -349,7 +349,7 @@ export default function Layout({ children, currentPageName }) {
             </div>
             <div>
               <h1 className="bg-gradient-to-r from-blue-700 via-indigo-600 to-cyan-500 bg-clip-text text-xl font-bold text-transparent">
-                EduTrackX
+                EduTrackX AI
               </h1>
               <p className="text-xs capitalize text-slate-500">{role} workspace</p>
             </div>
@@ -521,5 +521,6 @@ export default function Layout({ children, currentPageName }) {
     </div>
   );
 }
+
 
 
